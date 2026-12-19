@@ -17,15 +17,16 @@ Aplicación Java (JDK 17+) que calcula una estimación de la factura eléctrica 
 
 ## 2. Comandos de Compilación, Ejecución y Generación de Datos
 
-Las clases fuente actuales residen en `src/*.java` y el código compilado se ubica en `out/`.
+Las clases fuente residen en `src/<paquete>/*.java` y el código compilado se ubica en `out/`.
 
 ### PowerShell / Consola
 ```powershell
 # Configurar la variable de entorno para el token de ESIOS (OBLIGATORIO para Main)
 $env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
 
-# Compilar
 $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+
+# Compilar
 javac --release 17 -d out $sources
 
 # Generar datos CSV de prueba
@@ -33,20 +34,62 @@ java -cp out GeneradorCSV
 
 # Ejecutar la aplicación principal
 java -cp out Main
+
+# Ejecutar las pruebas locales
+java -cp out test.InvoiceCalculatorTest
+java -cp out test.CsvConsumptionParserTest
+java -cp out test.CsvPathResolutionTest
 ```
 
 ---
 
 ## 3. Estado Actual y Componentes Clave
 
-1. **`Main`**: Punto de entrada de la aplicación. Solicita por consola el año/mes, ruta del CSV, potencia y costes asociados, consulta ESIOS mediante `ESIOS_API_TOKEN` y genera el desglose de la factura.
-2. **`GeneradorCSV`**: Herramienta auxiliar para generar escenarios de prueba en CSV:
+1. **`Main`**: Punto de entrada. Solicita por consola el año/mes, ruta del CSV, potencia y costes asociados, consulta ESIOS mediante `ESIOS_API_TOKEN` y genera el desglose.
+2. **Paquetes**:
+   - **`model`**: `ConsumptionRecord`, `HourlyRecord` e `InvoiceSummary`, como records Java 17.
+   - **`parser`**: `CsvConsumptionParser`, con lectura, validación y resolución de rutas CSV.
+   - **`client`**: `EsiosPriceClient` e `EsiosPriceService`, con acceso HTTP y caché de respuestas.
+   - **`service`**: `InvoiceCalculator`, motor numérico de la factura.
+   - **`console`**: `ConsoleFormatter`, presentación alineada de resultados.
+   - **`test`**: pruebas locales sin red para parser, cálculo y resolución de rutas.
+3. **`GeneradorCSV`**: Herramienta auxiliar para generar escenarios de prueba en CSV:
    - `agosto_2026.csv` / `caso_mes_completo.csv`: Mes completo.
    - `caso_mes_incompleto.csv`: Periodo parcial (ej. a partir del 5 de agosto).
    - `caso_huecos_entre_horas.csv`: Horas omitidas en el mismo día.
    - `caso_huecos_entre_dias.csv`: Varios días sin registros.
    - `caso_un_registro.csv`: Registro único.
    - `consumo-ejemplo-enero-2026.csv`: Ejemplo con separador coma.
+
+## 3.1 Comportamiento del cálculo
+
+- Los registros deben pertenecer al año y mes indicados por consola.
+- El término de energía suma, solo para las filas presentes, `consumo × precio PVPC`.
+- Los huecos horarios o diarios no se rellenan con consumo cero.
+- El término de potencia y el alquiler cubren los días de calendario desde la primera hasta la última fecha presente en el CSV, ambas inclusive.
+- El impuesto eléctrico se aplica sobre energía más potencia.
+- El IVA se aplica sobre energía, potencia, impuesto eléctrico y alquiler.
+- Los importes se calculan con `BigDecimal` y se presentan con `RoundingMode.HALF_UP`.
+
+## 3.2 Resolución de rutas CSV
+
+- Si la ruta termina en `.csv`, sin importar mayúsculas/minúsculas, se conserva.
+- Si no termina en `.csv`, se intenta primero con la ruta añadida de `.csv`.
+- También se aceptan rutas completas entre comillas simples o dobles.
+- No se duplica una extensión `.csv` existente.
+
+## 3.3 Control de excepciones
+
+- El código utiliza excepciones específicas por responsabilidad:
+  - `CsvValidationException` para datos inválidos del CSV.
+  - `CsvFileException` para archivos no encontrados, denegados o no legibles.
+  - `EsiosConfigurationException` para una configuración ESIOS incompleta.
+  - `EsiosApiException` para errores HTTP, tiempos de espera, interrupciones y respuestas inválidas de ESIOS.
+  - `InvoiceCalculationException` para errores propios del motor de cálculo.
+- No se usan `catch (Exception)` ni `catch (RuntimeException)`.
+- Las rutas inválidas se detectan con `InvalidPathException`.
+- Las lecturas del CSV distinguen `NoSuchFileException`, `AccessDeniedException` e `IOException`.
+- Los mensajes del parser incluyen el número de línea cuando el dato proviene de una fila concreta.
 
 ---
 
@@ -85,7 +128,16 @@ Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módu
 - **`service`**: Motor de cálculo numérico de la factura (aplicación de tarifas, impuestos y desgloses).
 - **`ui` / `console`**: Formateo de entrada/salida por consola con desgloses alineados.
 
-### F. Estrategia de Testing y Mocks
+### F. Tratamiento Riguroso y Específico de Excepciones
+- **Prohibido el uso de bloques `catch` genéricos**: No utilizar `catch (Exception e)` ni `catch (RuntimeException e)` para silenciar o empaquetar errores de forma indiscriminada.
+- **Tratamiento de la excepción concreta**: Todas las excepciones previsibles deben ser capturadas en su clase específica y tratadas individualmente:
+  - `NumberFormatException`: Capturar específicamente al parsear consumos, importes numéricos o enteros desde el CSV o la consola.
+  - `DateTimeParseException`: Capturar de forma explícita al procesar fechas y marcas de tiempo ISO-8601 mal formadas.
+  - `FileNotFoundException` / `IOException`: Manejar adecuadamente errores de localización, apertura o lectura del fichero CSV.
+  - `HttpTimeoutException` / `InterruptedException` / `IOException`: Diferenciar los errores de red, expiración de tiempo o fallos en la consulta HTTP a la API de ESIOS.
+- **Contexto explicativo**: Cada bloque `catch` específico debe ofrecer información contextual clara (por ejemplo, indicando el número de línea exacto del CSV donde falló el parseo de un número o fecha) en lugar de relanzar una excepción genérica o continuar con datos corruptos.
+
+### G. Estrategia de Testing y Mocks
 - Escribir pruebas unitarias aisladas para el motor de cálculo y el parser de CSV sin dependencia de la red.
 - Implementar un cliente ESIOS mockeable o con respuestas en caché para ejecutar tests de integración sin consumir cuota de la API ni requerir un token real durante los tests automáticos.
 - Utilizar los ficheros generados por `GeneradorCSV` para validar casos de borde (huecos entre horas, periodos parciales, registros únicos).
@@ -94,7 +146,8 @@ Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módu
 
 ## 5. Directrices para el Agente de IA (AI Coding Rules)
 
-1. **Cambios Incrementales**: Realizar modificaciones modulares comprobando la compilación mediante `javac -d out src\*.java` tras cada cambio relevante.
+1. **Cambios Incrementales**: Realizar modificaciones modulares comprobando la compilación mediante el comando de PowerShell descrito anteriormente tras cada cambio relevante.
 2. **Preservar Valores por Defecto**: Mantener los parámetros por defecto configurados en la aplicación (Potencia: 0,078 €/kW/día, Contador: 0,027 €/día, Impuesto eléctrico: 5,1127 %, IVA: 21 %).
 3. **No romper la compatibilidad de lectura**: Conservar el soporte flexible para delimitadores en el CSV.
-4. **Validación Automática**: Ejecutar `GeneradorCSV` y `Main` con casos de prueba tras cualquier refactorización del cálculo.
+4. **Tratamiento Explicito de Excepciones**: Al añadir o modificar métodos, asegurar que cada ruta de error potencial tenga su correspondiente bloque `try-catch` especializado.
+5. **Validación Automática**: Ejecutar `GeneradorCSV`, las tres pruebas locales y `Main` con casos de prueba tras cualquier refactorización del cálculo.

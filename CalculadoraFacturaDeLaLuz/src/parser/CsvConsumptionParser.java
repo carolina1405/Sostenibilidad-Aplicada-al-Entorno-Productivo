@@ -7,6 +7,9 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.AccessDeniedException;
 import java.time.Instant;
 import java.time.YearMonth;
 import java.time.ZoneId;
@@ -30,15 +33,27 @@ public final class CsvConsumptionParser {
             trimmed = trimmed.substring(1, trimmed.length() - 1).trim();
         }
         if (trimmed.isEmpty()) {
-            throw new IllegalArgumentException("debes indicar la ruta del CSV de consumos.");
+            throw new CsvValidationException("debes indicar la ruta del CSV de consumos.");
         }
 
-        Path file = Path.of(trimmed);
+        Path file;
+        try {
+            file = Path.of(trimmed);
+        } catch (InvalidPathException e) {
+            throw new CsvValidationException("la ruta del CSV contiene caracteres no válidos: "
+                    + trimmed, e);
+        }
         if (trimmed.toLowerCase(Locale.ROOT).endsWith(".csv")) {
             return file;
         }
 
-        Path withCsvExtension = Path.of(trimmed + ".csv");
+        Path withCsvExtension;
+        try {
+            withCsvExtension = Path.of(trimmed + ".csv");
+        } catch (InvalidPathException e) {
+            throw new CsvValidationException("la ruta del CSV contiene caracteres no válidos: "
+                    + trimmed + ".csv", e);
+        }
         if (Files.isRegularFile(withCsvExtension)) {
             return withCsvExtension;
         }
@@ -50,7 +65,16 @@ public final class CsvConsumptionParser {
 
     public List<ConsumptionRecord> parse(Path file, YearMonth month) throws IOException {
         Map<Instant, ConsumptionRecord> recordsByHour = new HashMap<>();
-        List<String> lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(file, StandardCharsets.UTF_8);
+        } catch (NoSuchFileException e) {
+            throw new CsvFileException("no se encontró el archivo CSV: " + file, e);
+        } catch (AccessDeniedException e) {
+            throw new CsvFileException("no hay permiso para leer el archivo CSV: " + file, e);
+        } catch (IOException e) {
+            throw new CsvFileException("no se pudo leer el archivo CSV: " + file, e);
+        }
 
         for (int lineNumber = 0; lineNumber < lines.size(); lineNumber++) {
             String line = lines.get(lineNumber).trim();
@@ -61,7 +85,7 @@ public final class CsvConsumptionParser {
 
             String[] columns = parseColumns(line);
             if (columns.length != 2) {
-                throw new IllegalArgumentException("línea " + (lineNumber + 1)
+                throw new CsvValidationException("línea " + (lineNumber + 1)
                         + " del CSV: se esperan fecha-hora y consumo separados por punto y coma, "
                         + "coma o espacios.");
             }
@@ -70,29 +94,29 @@ public final class CsvConsumptionParser {
             ZonedDateTime localTimestamp = timestamp.atZone(SPANISH_ZONE);
             if (localTimestamp.getMinute() != 0 || localTimestamp.getSecond() != 0
                     || localTimestamp.getNano() != 0) {
-                throw new IllegalArgumentException("la fecha-hora debe coincidir con el inicio de una hora "
+                throw new CsvValidationException("la fecha-hora debe coincidir con el inicio de una hora "
                         + "(línea " + (lineNumber + 1) + ").");
             }
 
             BigDecimal consumption = parseDecimal(columns[1].trim(), "consumo en línea " + (lineNumber + 1));
             if (consumption.signum() < 0) {
-                throw new IllegalArgumentException("el consumo no puede ser negativo (línea "
+                throw new CsvValidationException("el consumo no puede ser negativo (línea "
                         + (lineNumber + 1) + ").");
             }
             if (!isInMonth(timestamp, month)) {
-                throw new IllegalArgumentException("la fecha " + columns[0]
+                throw new CsvValidationException("la fecha " + columns[0]
                         + " no pertenece al mes seleccionado.");
             }
             if (recordsByHour.putIfAbsent(timestamp,
                     new ConsumptionRecord(timestamp, consumption)) != null) {
-                throw new IllegalArgumentException("fecha-hora duplicada en el CSV: " + columns[0]);
+                throw new CsvValidationException("fecha-hora duplicada en el CSV: " + columns[0]);
             }
         }
 
         List<ConsumptionRecord> records = new ArrayList<>(recordsByHour.values());
         records.sort(Comparator.comparing(ConsumptionRecord::timestamp));
         if (records.isEmpty()) {
-            throw new IllegalArgumentException("el CSV no contiene registros de consumo.");
+            throw new CsvValidationException("el CSV no contiene registros de consumo.");
         }
         return records;
     }
@@ -113,7 +137,7 @@ public final class CsvConsumptionParser {
         try {
             return new BigDecimal(text.replace(',', '.'));
         } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("valor no válido para " + description + ": " + text);
+            throw new CsvValidationException("valor no válido para " + description + ": " + text, e);
         }
     }
 
@@ -124,7 +148,7 @@ public final class CsvConsumptionParser {
             try {
                 return ZonedDateTime.parse(text).toInstant();
             } catch (DateTimeParseException e) {
-                throw new IllegalArgumentException("fecha-hora ISO-8601 no válida: " + text);
+                throw new CsvValidationException("fecha-hora ISO-8601 no válida: " + text, e);
             }
         }
     }

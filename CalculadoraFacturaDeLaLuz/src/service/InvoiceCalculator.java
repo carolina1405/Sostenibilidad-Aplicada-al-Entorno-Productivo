@@ -27,7 +27,7 @@ public final class InvoiceCalculator {
         for (ConsumptionRecord record : consumptionRecords) {
             BigDecimal price = prices.get(record.timestamp());
             if (price == null) {
-                throw new IllegalArgumentException("ESIOS no proporcionó un precio PVPC para "
+                throw new InvoiceCalculationException("ESIOS no proporcionó un precio PVPC para "
                         + record.timestamp().atZone(SPANISH_ZONE) + ".");
             }
             records.add(new HourlyRecord(record.timestamp(), record.consumption(), price));

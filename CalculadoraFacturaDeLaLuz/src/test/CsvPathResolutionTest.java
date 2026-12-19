@@ -2,10 +2,11 @@ package test;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.io.IOException;
 import parser.CsvConsumptionParser;
 
 public class CsvPathResolutionTest {
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws IOException {
         Path directory = Files.createTempDirectory("csv-ruta-");
         try {
             Path csv = directory.resolve("documento.csv");

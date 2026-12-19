@@ -7,6 +7,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -42,7 +43,7 @@ public final class EsiosPriceClient implements EsiosPriceService {
         }
         String apiKey = System.getenv("ESIOS_API_TOKEN");
         if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalArgumentException("falta ESIOS_API_TOKEN. Solicita un token personal en "
+            throw new EsiosConfigurationException("falta ESIOS_API_TOKEN. Solicita un token personal en "
                     + "https://www.esios.ree.es/es/token y configúralo como variable de entorno.");
         }
 
@@ -62,15 +63,19 @@ public final class EsiosPriceClient implements EsiosPriceService {
                     .connectTimeout(java.time.Duration.ofSeconds(15))
                     .build()
                     .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (HttpTimeoutException e) {
+            throw new EsiosApiException("la consulta de precios a ESIOS excedió el tiempo de espera.", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("la consulta de precios a ESIOS fue interrumpida.", e);
+            throw new EsiosApiException("la consulta de precios a ESIOS fue interrumpida.", e);
+        } catch (IOException e) {
+            throw new EsiosApiException("no se pudo conectar con ESIOS.", e);
         }
         if (response.statusCode() != 200) {
             String detail = response.statusCode() == 401 || response.statusCode() == 403
                     ? "comprueba que ESIOS_API_TOKEN sea válido."
                     : "respuesta HTTP " + response.statusCode() + ".";
-            throw new IOException("no se pudieron obtener los precios de ESIOS: " + detail);
+            throw new EsiosApiException("no se pudieron obtener los precios de ESIOS: " + detail);
         }
         Map<Instant, BigDecimal> prices = parsePrices(response.body());
         cache.put(cacheKey, Map.copyOf(prices));
@@ -80,7 +85,7 @@ public final class EsiosPriceClient implements EsiosPriceService {
     private static Map<Instant, BigDecimal> parsePrices(String json) throws IOException {
         Matcher valuesMatcher = VALUES_ARRAY.matcher(json);
         if (!valuesMatcher.find()) {
-            throw new IOException("la respuesta de ESIOS no contiene una lista de valores.");
+            throw new EsiosApiException("la respuesta de ESIOS no contiene una lista de valores.");
         }
 
         Map<Instant, BigDecimal> prices = new HashMap<>();
@@ -91,34 +96,34 @@ public final class EsiosPriceClient implements EsiosPriceService {
             if (!timestampMatcher.find()) {
                 timestampMatcher = LOCAL_TIMESTAMP.matcher(valueObject);
                 if (!timestampMatcher.find()) {
-                    throw new IOException("ESIOS devolvió un valor sin fecha-hora.");
+                    throw new EsiosApiException("ESIOS devolvió un valor sin fecha-hora.");
                 }
             }
             Matcher priceMatcher = PRICE.matcher(valueObject);
             if (!priceMatcher.find()) {
-                throw new IOException("ESIOS devolvió un valor sin precio numérico.");
+                throw new EsiosApiException("ESIOS devolvió un valor sin precio numérico.");
             }
 
             Instant timestamp = parseTimestamp(timestampMatcher.group(1));
             BigDecimal pricePerKwh = new BigDecimal(priceMatcher.group(1)).movePointLeft(3);
             if (prices.putIfAbsent(timestamp, pricePerKwh) != null) {
-                throw new IOException("ESIOS devolvió más de un precio para " + timestamp + ".");
+                throw new EsiosApiException("ESIOS devolvió más de un precio para " + timestamp + ".");
             }
         }
         if (prices.isEmpty()) {
-            throw new IOException("ESIOS no devolvió precios PVPC para el periodo seleccionado.");
+            throw new EsiosApiException("ESIOS no devolvió precios PVPC para el periodo seleccionado.");
         }
         return prices;
     }
 
-    private static Instant parseTimestamp(String timestamp) throws IOException {
+    private static Instant parseTimestamp(String timestamp) throws EsiosApiException {
         try {
             return Instant.parse(timestamp);
         } catch (DateTimeParseException ignored) {
             try {
                 return ZonedDateTime.parse(timestamp).toInstant();
             } catch (DateTimeParseException e) {
-                throw new IOException("ESIOS devolvió una fecha-hora no válida: " + timestamp, e);
+                throw new EsiosApiException("ESIOS devolvió una fecha-hora no válida: " + timestamp, e);
             }
         }
     }

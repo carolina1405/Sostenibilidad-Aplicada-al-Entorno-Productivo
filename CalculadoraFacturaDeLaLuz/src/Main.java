@@ -1,10 +1,15 @@
 import client.EsiosPriceClient;
 import client.EsiosPriceService;
+import client.EsiosConfigurationException;
+import client.EsiosApiException;
 import console.ConsoleFormatter;
 import model.ConsumptionRecord;
 import model.InvoiceSummary;
 import parser.CsvConsumptionParser;
+import parser.CsvFileException;
+import parser.CsvValidationException;
 import service.InvoiceCalculator;
+import service.InvoiceCalculationException;
 
 import java.io.IOException;
 import java.math.BigDecimal;
@@ -25,10 +30,18 @@ public class Main {
     public static void main(String[] args) {
         try (Scanner scanner = new Scanner(System.in)) {
             runCalculator(scanner, new EsiosPriceClient());
+        } catch (EsiosConfigurationException e) {
+            System.err.println("Error de configuración ESIOS: " + e.getMessage());
+        } catch (EsiosApiException e) {
+            System.err.println("Error de comunicación con ESIOS: " + e.getMessage());
+        } catch (CsvFileException e) {
+            System.err.println("Error al leer el CSV: " + e.getMessage());
+        } catch (CsvValidationException e) {
+            System.err.println("Error en el CSV: " + e.getMessage());
+        } catch (InvoiceCalculationException e) {
+            System.err.println("Error en el cálculo: " + e.getMessage());
         } catch (IOException e) {
-            System.err.println("No se pudo completar el cálculo: " + e.getMessage());
-        } catch (IllegalArgumentException e) {
-            System.err.println("Error en los datos: " + e.getMessage());
+            System.err.println("Error de entrada/salida no esperado: " + e.getMessage());
         }
     }
 
@@ -75,11 +88,11 @@ public class Main {
         System.out.print("Ruta del CSV de consumos horarios: ");
         String input = scanner.nextLine().trim();
         if (input.isEmpty()) {
-            throw new IllegalArgumentException("debes indicar la ruta del CSV de consumos.");
+            throw new CsvValidationException("debes indicar la ruta del CSV de consumos.");
         }
         Path file = CsvConsumptionParser.resolveCsvPath(input);
         if (!Files.isRegularFile(file)) {
-            throw new IllegalArgumentException("no se encuentra el archivo: " + file);
+            throw new CsvValidationException("no se encuentra el archivo CSV: " + file);
         }
         return file;
     }

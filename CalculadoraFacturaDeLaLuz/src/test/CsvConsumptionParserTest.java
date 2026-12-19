@@ -1,15 +1,17 @@
 package test;
 
 import parser.CsvConsumptionParser;
+import parser.CsvValidationException;
 
 import java.nio.charset.StandardCharsets;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.YearMonth;
 import java.util.List;
 
 public class CsvConsumptionParserTest {
-    public static void main(String[] args) throws Exception {
+    public static void main(String[] args) throws IOException {
         Path file = Files.createTempFile("consumo-", ".csv");
         try {
             Files.write(file, List.of(
@@ -19,7 +21,7 @@ public class CsvConsumptionParserTest {
                     StandardCharsets.UTF_8);
             try {
                 new CsvConsumptionParser().parse(file, YearMonth.of(2026, 8));
-            } catch (Exception e) {
+            } catch (CsvValidationException e) {
                 throw new AssertionError("se esperaba admitir punto y coma y espacios", e);
             }
 
@@ -30,7 +32,7 @@ public class CsvConsumptionParserTest {
             try {
                 new CsvConsumptionParser().parse(file, YearMonth.of(2026, 8));
                 throw new AssertionError("se esperaba rechazar consumo negativo");
-            } catch (IllegalArgumentException expected) {
+            } catch (CsvValidationException expected) {
                 if (!expected.getMessage().contains("negativo")) {
                     throw expected;
                 }
