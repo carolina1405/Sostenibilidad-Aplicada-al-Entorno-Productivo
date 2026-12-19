@@ -78,6 +78,10 @@ public final class CsvConsumptionParser {
 
         for (int lineNumber = 0; lineNumber < lines.size(); lineNumber++) {
             String line = lines.get(lineNumber).trim();
+            if (lineNumber == 0) {
+                line = line.replace("\uFEFF", "");
+                line = line.trim();
+            }
             if (line.isEmpty() || line.startsWith("#")
                     || lineNumber == 0 && line.toLowerCase(Locale.ROOT).contains("fecha")) {
                 continue;
@@ -124,11 +128,19 @@ public final class CsvConsumptionParser {
     public static String[] parseColumns(String line) {
         int semicolon = line.indexOf(';');
         if (semicolon >= 0) {
-            return line.split(";", -1);
+            String[] columns = line.split(";", -1);
+            for (int i = 0; i < columns.length; i++) {
+                columns[i] = columns[i].trim();
+            }
+            return columns;
         }
+
         int comma = line.indexOf(',');
         if (comma >= 0) {
-            return new String[] {line.substring(0, comma), line.substring(comma + 1)};
+            return new String[] {
+                    line.substring(0, comma).trim(),
+                    line.substring(comma + 1).trim()
+            };
         }
         return line.trim().split("\\s+", 2);
     }

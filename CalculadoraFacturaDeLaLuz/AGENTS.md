@@ -39,6 +39,8 @@ java -cp out Main
 java -cp out test.InvoiceCalculatorTest
 java -cp out test.CsvConsumptionParserTest
 java -cp out test.CsvPathResolutionTest
+java -cp out test.EsiosResponseParserTest
+java -cp out test.ConsoleFormatterTest
 ```
 
 ---
@@ -69,7 +71,15 @@ java -cp out test.CsvPathResolutionTest
 - El término de potencia y el alquiler cubren los días de calendario desde la primera hasta la última fecha presente en el CSV, ambas inclusive.
 - El impuesto eléctrico se aplica sobre energía más potencia.
 - El IVA se aplica sobre energía, potencia, impuesto eléctrico y alquiler.
-- Los importes se calculan con `BigDecimal` y se presentan con `RoundingMode.HALF_UP`.
+- Los importes se calculan con `BigDecimal` y se redondean a céntimos con `RoundingMode.HALF_UP`.
+- Los registros se ordenan por instante y una lista vacía debe rechazarse antes de acceder al primer registro.
+- El motor debe validar consumos, parámetros y fechas al margen de las validaciones de la consola.
+- Los días naturales entre la primera y última fecha registrada, inclusive, cuentan para costes diarios incluso si hay días sin filas; los huecos no se imputan como consumo.
+- Se acepta el BOM UTF-8 al comienzo del CSV.
+- ESIOS consulta el periodo en tramos de siete días y reutiliza una instancia de `HttpClient`.
+- La respuesta JSON de ESIOS se interpreta estructuralmente, no con expresiones regulares.
+- Los importes se redondean por concepto a céntimos con `HALF_UP` antes de sumar el total.
+- Cada tramo ESIOS sin valores se rechaza; si falta un precio para una hora presente en el CSV, el motor de cálculo lo informa.
 
 ## 3.2 Resolución de rutas CSV
 

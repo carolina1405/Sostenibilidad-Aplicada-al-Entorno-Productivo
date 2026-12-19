@@ -52,6 +52,8 @@ java -cp out Main
 java -cp out test.InvoiceCalculatorTest
 java -cp out test.CsvConsumptionParserTest
 java -cp out test.CsvPathResolutionTest
+java -cp out test.EsiosResponseParserTest
+java -cp out test.ConsoleFormatterTest
 ```
 
 `GeneradorCSV` y las pruebas son independientes de ESIOS. `Main` requiere un token válido y conexión de red.
@@ -63,6 +65,7 @@ java -cp out test.CsvPathResolutionTest
 - `model`: `ConsumptionRecord`, `HourlyRecord` e `InvoiceSummary`, representados mediante records Java 17.
 - `parser`: lectura, validación y resolución de rutas CSV.
 - `client`: cliente HTTP de ESIOS, interfaz mockeable y caché de respuestas.
+- La respuesta JSON de ESIOS se parsea estructuralmente, sin expresiones regulares.
 - `service`: motor de cálculo financiero.
 - `console`: formato y presentación alineada de resultados.
 - `test`: pruebas locales aisladas del motor, parser y rutas.
@@ -86,6 +89,8 @@ Reglas de validación:
 - Se aceptan `.` y `,` como separadores decimales.
 - No se admiten CSV vacíos, fechas fuera del mes seleccionado ni fechas duplicadas.
 - Los huecos horarios o diarios se excluyen del consumo; no se rellenan con consumo cero.
+- Se admite un BOM UTF-8 al comienzo del archivo.
+- Los registros se ordenan por instante antes de calcularlos.
 
 ### Resolución de rutas
 
@@ -111,7 +116,11 @@ Para cada fila presente, el programa empareja el consumo con el precio horario d
 
 El término de potencia y el alquiler cubren los días de calendario desde la primera hasta la última fecha presente en el CSV, ambas inclusive. Si el CSV empieza después del día 1 o termina antes del final del mes, no se completa automáticamente el mes.
 
-Los cálculos monetarios usan `BigDecimal` y `RoundingMode.HALF_UP`. Los valores predeterminados son:
+El resumen de consola diferencia el mes seleccionado del rango horario real registrado e informa los días naturales usados para los costes diarios. Los huecos no añaden consumo, pero los días intermedios entre la primera y última fecha registrada sí cuentan para esos costes fijos.
+
+El motor también valida sus argumentos aunque se invoque sin pasar por la interfaz: rechaza consumos o parámetros nulos/negativos, listas vacías y fechas ausentes, y falla claramente si falta un precio PVPC para una hora registrada.
+
+Los cálculos monetarios usan `BigDecimal` y `RoundingMode.HALF_UP`, con redondeo por concepto a céntimos antes de calcular la suma total. El desglose de consola lo indica explícitamente. Los valores predeterminados son:
 
 - Potencia: introducida por consola.
 - Precio de potencia: 0,078 €/kW/día.

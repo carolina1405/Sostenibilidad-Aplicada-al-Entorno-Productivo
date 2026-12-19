@@ -46,11 +46,15 @@ public class Main {
     }
 
     static void runCalculator(Scanner scanner, EsiosPriceService priceService) throws IOException {
-        System.out.println("Calculadora mensual de factura eléctrica PVPC");
-        System.out.println("El consumo se lee del CSV y los precios PVPC se consultan en ESIOS.");
-        System.out.println("Requiere Internet y la variable de entorno ESIOS_API_TOKEN.");
-        System.out.println("Formato CSV: fecha-hora y consumo separados por punto y coma, coma o espacios.");
-        System.out.println("Ejemplo: 2026-01-01T00:00:00+01:00;0,250");
+        System.out.println();
+        System.out.println("==============================================================");
+        System.out.println("       CALCULADORA DE FACTURA ELÉCTRICA PVPC");
+        System.out.println("==============================================================");
+        System.out.println("  Consumo horario desde CSV | Precios regulados de ESIOS");
+        System.out.println("  Requiere conexión a Internet y ESIOS_API_TOKEN.");
+        System.out.println("  CSV: fecha-hora y consumo separados por ;, coma o espacios.");
+        System.out.println("  Ejemplo: 2026-01-01T00:00:00+01:00;0,250");
+        System.out.println("--------------------------------------------------------------");
 
         int year = readInteger(scanner, "Año del consumo: ", 1900, 9999);
         int monthNumber = readInteger(scanner, "Mes (1-12): ", 1, 12);
@@ -72,6 +76,9 @@ public class Main {
 
         List<ConsumptionRecord> consumptionRecords =
                 new CsvConsumptionParser().parse(dataFile, month);
+        if (consumptionRecords.isEmpty()) {
+            throw new CsvValidationException("el CSV no contiene registros de consumo.");
+        }
         Instant periodStart = consumptionRecords.get(0).timestamp();
         Instant periodEnd = consumptionRecords.get(consumptionRecords.size() - 1).timestamp()
                 .plusSeconds(3600);

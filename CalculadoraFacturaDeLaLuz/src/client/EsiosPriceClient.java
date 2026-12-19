@@ -10,25 +10,17 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
-import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class EsiosPriceClient implements EsiosPriceService {
-    private static final ZoneId SPANISH_ZONE = ZoneId.of("Europe/Madrid");
     private static final String API_URL = "https://api.esios.ree.es/indicators/1001";
-    private static final Pattern VALUES_ARRAY = Pattern.compile("\"values\"\\s*:\\s*\\[(.*?)]", Pattern.DOTALL);
-    private static final Pattern VALUE_OBJECT = Pattern.compile("\\{([^{}]*)}");
-    private static final Pattern UTC_TIMESTAMP = Pattern.compile("\"datetime_utc\"\\s*:\\s*\"([^\"]+)\"");
-    private static final Pattern LOCAL_TIMESTAMP = Pattern.compile("\"datetime\"\\s*:\\s*\"([^\"]+)\"");
-    private static final Pattern PRICE = Pattern.compile(
-            "\"value\"\\s*:\\s*(-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)");
+    private static final java.time.Duration RANGE_SIZE = java.time.Duration.ofDays(7);
+    private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
+            .connectTimeout(java.time.Duration.ofSeconds(15))
+            .build();
     private final Map<String, Map<Instant, BigDecimal>> cache = new ConcurrentHashMap<>();
 
     public EsiosPriceClient() {
@@ -47,6 +39,26 @@ public final class EsiosPriceClient implements EsiosPriceService {
                     + "https://www.esios.ree.es/es/token y configúralo como variable de entorno.");
         }
 
+        Map<Instant, BigDecimal> allPrices = new HashMap<>();
+        Instant rangeStart = start;
+        while (rangeStart.isBefore(end)) {
+            Instant rangeEnd = rangeStart.plus(RANGE_SIZE);
+            if (rangeEnd.isAfter(end)) {
+                rangeEnd = end;
+            }
+            allPrices.putAll(fetchRange(rangeStart, rangeEnd, apiKey));
+            rangeStart = rangeEnd;
+        }
+        if (allPrices.isEmpty()) {
+            throw new EsiosApiException("ESIOS no devolvió precios PVPC para el periodo seleccionado.");
+        }
+        Map<Instant, BigDecimal> immutablePrices = Map.copyOf(allPrices);
+        cache.put(cacheKey, immutablePrices);
+        return immutablePrices;
+    }
+
+    private Map<Instant, BigDecimal> fetchRange(Instant start, Instant end, String apiKey)
+            throws IOException {
         String query = "?start_date=" + encode(DateTimeFormatter.ISO_INSTANT.format(start))
                 + "&end_date=" + encode(DateTimeFormatter.ISO_INSTANT.format(end))
                 + "&geo_ids%5B%5D=8741";
@@ -59,10 +71,7 @@ public final class EsiosPriceClient implements EsiosPriceService {
 
         HttpResponse<String> response;
         try {
-            response = HttpClient.newBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(15))
-                    .build()
-                    .send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
         } catch (HttpTimeoutException e) {
             throw new EsiosApiException("la consulta de precios a ESIOS excedió el tiempo de espera.", e);
         } catch (InterruptedException e) {
@@ -77,55 +86,8 @@ public final class EsiosPriceClient implements EsiosPriceService {
                     : "respuesta HTTP " + response.statusCode() + ".";
             throw new EsiosApiException("no se pudieron obtener los precios de ESIOS: " + detail);
         }
-        Map<Instant, BigDecimal> prices = parsePrices(response.body());
-        cache.put(cacheKey, Map.copyOf(prices));
+        Map<Instant, BigDecimal> prices = EsiosResponseParser.parsePrices(response.body());
         return Map.copyOf(prices);
-    }
-
-    private static Map<Instant, BigDecimal> parsePrices(String json) throws IOException {
-        Matcher valuesMatcher = VALUES_ARRAY.matcher(json);
-        if (!valuesMatcher.find()) {
-            throw new EsiosApiException("la respuesta de ESIOS no contiene una lista de valores.");
-        }
-
-        Map<Instant, BigDecimal> prices = new HashMap<>();
-        Matcher objectMatcher = VALUE_OBJECT.matcher(valuesMatcher.group(1));
-        while (objectMatcher.find()) {
-            String valueObject = objectMatcher.group(1);
-            Matcher timestampMatcher = UTC_TIMESTAMP.matcher(valueObject);
-            if (!timestampMatcher.find()) {
-                timestampMatcher = LOCAL_TIMESTAMP.matcher(valueObject);
-                if (!timestampMatcher.find()) {
-                    throw new EsiosApiException("ESIOS devolvió un valor sin fecha-hora.");
-                }
-            }
-            Matcher priceMatcher = PRICE.matcher(valueObject);
-            if (!priceMatcher.find()) {
-                throw new EsiosApiException("ESIOS devolvió un valor sin precio numérico.");
-            }
-
-            Instant timestamp = parseTimestamp(timestampMatcher.group(1));
-            BigDecimal pricePerKwh = new BigDecimal(priceMatcher.group(1)).movePointLeft(3);
-            if (prices.putIfAbsent(timestamp, pricePerKwh) != null) {
-                throw new EsiosApiException("ESIOS devolvió más de un precio para " + timestamp + ".");
-            }
-        }
-        if (prices.isEmpty()) {
-            throw new EsiosApiException("ESIOS no devolvió precios PVPC para el periodo seleccionado.");
-        }
-        return prices;
-    }
-
-    private static Instant parseTimestamp(String timestamp) throws EsiosApiException {
-        try {
-            return Instant.parse(timestamp);
-        } catch (DateTimeParseException ignored) {
-            try {
-                return ZonedDateTime.parse(timestamp).toInstant();
-            } catch (DateTimeParseException e) {
-                throw new EsiosApiException("ESIOS devolvió una fecha-hora no válida: " + timestamp, e);
-            }
-        }
     }
 
     private static String encode(String value) {
