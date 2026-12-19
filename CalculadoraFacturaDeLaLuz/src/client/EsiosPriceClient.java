@@ -1,3 +1,5 @@
+package client;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -15,8 +17,9 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.concurrent.ConcurrentHashMap;
 
-final class EsiosPriceClient {
+public final class EsiosPriceClient implements EsiosPriceService {
     private static final ZoneId SPANISH_ZONE = ZoneId.of("Europe/Madrid");
     private static final String API_URL = "https://api.esios.ree.es/indicators/1001";
     private static final Pattern VALUES_ARRAY = Pattern.compile("\"values\"\\s*:\\s*\\[(.*?)]", Pattern.DOTALL);
@@ -25,11 +28,18 @@ final class EsiosPriceClient {
     private static final Pattern LOCAL_TIMESTAMP = Pattern.compile("\"datetime\"\\s*:\\s*\"([^\"]+)\"");
     private static final Pattern PRICE = Pattern.compile(
             "\"value\"\\s*:\\s*(-?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?)");
+    private final Map<String, Map<Instant, BigDecimal>> cache = new ConcurrentHashMap<>();
 
-    private EsiosPriceClient() {
+    public EsiosPriceClient() {
     }
 
-    static Map<Instant, BigDecimal> fetchHourlyPrices(Instant start, Instant end) throws IOException {
+    @Override
+    public Map<Instant, BigDecimal> fetchHourlyPrices(Instant start, Instant end) throws IOException {
+        String cacheKey = start + "/" + end;
+        Map<Instant, BigDecimal> cached = cache.get(cacheKey);
+        if (cached != null) {
+            return Map.copyOf(cached);
+        }
         String apiKey = System.getenv("ESIOS_API_TOKEN");
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalArgumentException("falta ESIOS_API_TOKEN. Solicita un token personal en "
@@ -62,7 +72,9 @@ final class EsiosPriceClient {
                     : "respuesta HTTP " + response.statusCode() + ".";
             throw new IOException("no se pudieron obtener los precios de ESIOS: " + detail);
         }
-        return parsePrices(response.body());
+        Map<Instant, BigDecimal> prices = parsePrices(response.body());
+        cache.put(cacheKey, Map.copyOf(prices));
+        return Map.copyOf(prices);
     }
 
     private static Map<Instant, BigDecimal> parsePrices(String json) throws IOException {

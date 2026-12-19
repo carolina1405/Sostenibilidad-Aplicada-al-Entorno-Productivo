@@ -38,9 +38,12 @@ Después hay que abrir una nueva consola o reiniciar IntelliJ para que reciba la
 Ejecuta estos comandos desde la carpeta del proyecto:
 
 ```powershell
-javac -d out src\*.java
+$sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+javac --release 17 -d out $sources
 java -cp out GeneradorCSV
 java -cp out Main
+java -cp out test.InvoiceCalculatorTest
+java -cp out test.CsvConsumptionParserTest
 ```
 
 `GeneradorCSV` crea los siguientes ficheros en la carpeta actual:

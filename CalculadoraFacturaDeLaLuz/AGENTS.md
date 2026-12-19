@@ -1,0 +1,100 @@
+# AGENTS.md — Instrucciones y Guía de Desarrollo para Agentes de IA
+
+Este documento define la estructura, estándares y buenas prácticas para cualquier agente de IA o desarrollador que contribuya a la **Calculadora de Factura Eléctrica Java**.
+
+---
+
+## 1. Contexto del Proyecto
+
+Aplicación Java (JDK 17+) que calcula una estimación de la factura eléctrica a partir del consumo horario importado desde un fichero CSV y de los precios de la tarifa regulada (PVPC, indicador ESIOS 1001 para la zona peninsular).
+
+- **Lenguaje / Versión**: Java 17+
+- **Entrada Principal**: Archivo CSV con consumo horario y fecha en formato ISO-8601 con zona horaria/desplazamiento UTC.
+- **Servicio Externo**: API de ESIOS (Red Eléctrica) vía HTTP (cabecera `x-api-key`).
+- **Parámetros Configurables**: Potencia contratada, precio de potencia, impuesto eléctrico, alquiler de contador e IVA.
+
+---
+
+## 2. Comandos de Compilación, Ejecución y Generación de Datos
+
+Las clases fuente actuales residen en `src/*.java` y el código compilado se ubica en `out/`.
+
+### PowerShell / Consola
+```powershell
+# Configurar la variable de entorno para el token de ESIOS (OBLIGATORIO para Main)
+$env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
+
+# Compilar
+$sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
+javac --release 17 -d out $sources
+
+# Generar datos CSV de prueba
+java -cp out GeneradorCSV
+
+# Ejecutar la aplicación principal
+java -cp out Main
+```
+
+---
+
+## 3. Estado Actual y Componentes Clave
+
+1. **`Main`**: Punto de entrada de la aplicación. Solicita por consola el año/mes, ruta del CSV, potencia y costes asociados, consulta ESIOS mediante `ESIOS_API_TOKEN` y genera el desglose de la factura.
+2. **`GeneradorCSV`**: Herramienta auxiliar para generar escenarios de prueba en CSV:
+   - `agosto_2026.csv` / `caso_mes_completo.csv`: Mes completo.
+   - `caso_mes_incompleto.csv`: Periodo parcial (ej. a partir del 5 de agosto).
+   - `caso_huecos_entre_horas.csv`: Horas omitidas en el mismo día.
+   - `caso_huecos_entre_dias.csv`: Varios días sin registros.
+   - `caso_un_registro.csv`: Registro único.
+   - `consumo-ejemplo-enero-2026.csv`: Ejemplo con separador coma.
+
+---
+
+## 4. Buenas Prácticas y Estándares de Código
+
+Cualquier cambio o refactorización realizada por agentes de IA debe adherirse estrictamente a las siguientes directrices:
+
+### A. Seguridad y Manejo de Secretos
+- **Nunca hardcodear tokens de API**: `ESIOS_API_TOKEN` debe ser leído desde variables de entorno.
+- **Protección del repositorio**: Asegurar que tokens o datos sensibles no se incluyan en commits.
+- **Verificación de secretos**: Antes de ejecutar la API, validar que el token esté presente y notificar al usuario con claridad si falta.
+
+### B. Precisión Financiera y Numérica
+- **Evitar `float` / `double` para dinero**: Los cálculos monetarios (término de energía, potencia, IVA, impuesto eléctrico) deben utilizar `BigDecimal` o trabajar en céntimos enteros para evitar errores de redondeo de punto flotante.
+- **Escalas y Redondeo**: Definir explícitamente la escala y la regla de redondeo (`RoundingMode.HALF_UP`) al realizar operaciones monetarias.
+
+### C. Manejo de Fechas y Zonas Horarias (`java.time`)
+- Utilizar `ZonedDateTime` o `OffsetDateTime` para la ingesta y manipulación de marcas temporales.
+- Mantener la zona horaria (Península) al cruzar los datos del CSV con los precios de ESIOS.
+- Tratar adecuadamente el cambio de hora (horario de verano/invierno) y registros al inicio de cada hora (`T07:00+02:00`).
+
+### D. Parsing y Validación Rigurosa de CSV
+- **Soporte de separadores**: Admitir `;`, `,` o espacios como delimitadores de columna.
+- **Números y comas decimales**: Manejar tanto `.` como `,` como separadores decimales en el consumo.
+- **Validaciones de negocio**:
+  - Rechazar archivos vacíos o con fechas duplicadas.
+  - Rechazar registros fuera del año/mes seleccionado.
+  - Garantizar que los consumos no sean negativos.
+  - Soportar huecos entre horas/días sin asumir consumo cero automático para horas omitidas.
+
+### E. Arquitectura y Separación de Responsabilidades
+Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módulos con responsabilidades únicas:
+- **`model`**: DTOs inmutables (utilizar `record` de Java 17 para representar lecturas horarias, precios PVPC y resúmenes de factura).
+- **`parser`**: Lógica aislada de lectura y validación del CSV.
+- **`client`**: Cliente HTTP para la API de ESIOS con control de errores HTTP (401, 403, 500, timeouts).
+- **`service`**: Motor de cálculo numérico de la factura (aplicación de tarifas, impuestos y desgloses).
+- **`ui` / `console`**: Formateo de entrada/salida por consola con desgloses alineados.
+
+### F. Estrategia de Testing y Mocks
+- Escribir pruebas unitarias aisladas para el motor de cálculo y el parser de CSV sin dependencia de la red.
+- Implementar un cliente ESIOS mockeable o con respuestas en caché para ejecutar tests de integración sin consumir cuota de la API ni requerir un token real durante los tests automáticos.
+- Utilizar los ficheros generados por `GeneradorCSV` para validar casos de borde (huecos entre horas, periodos parciales, registros únicos).
+
+---
+
+## 5. Directrices para el Agente de IA (AI Coding Rules)
+
+1. **Cambios Incrementales**: Realizar modificaciones modulares comprobando la compilación mediante `javac -d out src\*.java` tras cada cambio relevante.
+2. **Preservar Valores por Defecto**: Mantener los parámetros por defecto configurados en la aplicación (Potencia: 0,078 €/kW/día, Contador: 0,027 €/día, Impuesto eléctrico: 5,1127 %, IVA: 21 %).
+3. **No romper la compatibilidad de lectura**: Conservar el soporte flexible para delimitadores en el CSV.
+4. **Validación Automática**: Ejecutar `GeneradorCSV` y `Main` con casos de prueba tras cualquier refactorización del cálculo.
