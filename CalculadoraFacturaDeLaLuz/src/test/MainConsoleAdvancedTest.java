@@ -1,3 +1,5 @@
+package test;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -10,35 +12,61 @@ import java.util.Scanner;
 public class MainConsoleAdvancedTest {
     public static void main(String[] args) throws IOException {
         Path csv = Files.createTempFile("consumo-avanzado-", ".csv");
+        Path auditDirectory = Files.createTempDirectory("auditoria-avanzada-");
         try {
             Files.writeString(csv,
                     "fecha-hora;consumo_kWh\n2026-08-10T10:00:00+02:00;0,500\n",
                     StandardCharsets.UTF_8);
             String input = String.join("\n",
-                    "2026", "8", "1", "2", csv.toString(),
-                    "s", "3", "0.10", "n", "s", "2", "0.20",
+                    "2", "2026", "8", "1", "s", "1", "2", csv.toString(),
+                    "s", "3", "0.10", "n", "s", "2", "",
                     "5.1127", "0.027", "21",
                     "s", "100",
                     "s", "s", "s", "s", "n", "s", "s",
                     "s", "Cargo de prueba", "0.50", "s", "s", "n",
-                    "1", "1", "");
+                    "1", "1", auditDirectory.toString(), auditDirectory.toString());
 
             String report = runConsole(input);
             assertContains(report, "Término de potencia P1");
             assertContains(report, "Término de potencia P3");
+            assertContains(report, "Término de potencia P3 (0,078 €/kW/día)");
             assertContains(report, "Cargo de prueba");
             assertContains(report, "Base impuesto eléctrico");
             assertContains(report, "Cobertura incompleta");
+            assertContains(report, "Ruta del archivo o carpeta para JSON (vacío para omitir):");
+            assertContains(report, "Ruta del archivo o carpeta para CSV (vacío para omitir):");
+            assertContains(report, "Informe JSON guardado en:");
+            Path jsonAudit = auditDirectory.resolve("auditoria-factura.json");
+            Path csvAudit = auditDirectory.resolve("auditoria-factura.csv");
+            if (!Files.isRegularFile(jsonAudit) || !Files.isRegularFile(csvAudit)) {
+                throw new AssertionError("al indicar una carpeta debe crear el informe JSON por defecto");
+            }
+            String json = Files.readString(jsonAudit, StandardCharsets.UTF_8);
+            assertContains(json, "\"desglose\"");
+            assertContains(json, "\"totalEur\"");
+            assertContains(json, "\"preciosHorariosUsados\"");
+            assertContains(json, "\"importeBrutoEur\"");
+            assertContains(json, "\"entradas\"");
+            if (json.contains("ESIOS_API_TOKEN")) {
+                throw new AssertionError("la auditoría no debe incluir el token ESIOS");
+            }
+            String csvReport = Files.readString(csvAudit, StandardCharsets.UTF_8);
+            assertContains(csvReport, "seccion;campo;valor;importe_bruto_eur;importe_redondeado_eur");
+            assertContains(csvReport, "\"hora\";");
+            assertContains(csvReport, "\"total\"");
 
             String simpleInput = String.join("\n",
-                    "2026", "8", "1", "1", csv.toString(),
-                    "3.45", "", "", "", "", "");
+                    "2", "2026", "8", "1", "s", "1", "1", csv.toString(),
+                    "3.45", "3.45", "", "", "", "", "", "", "");
             String simpleReport = runConsole(simpleInput);
-            assertContains(simpleReport, "Término de potencia (0,078 €/kW/día)");
+            assertContains(simpleReport, "Término de potencia P1 (0,078 €/kW/día)");
             assertContains(simpleReport, "Impuesto eléctrico (5,1127%)");
             System.out.println("MainConsoleAdvancedTest: OK");
         } finally {
             Files.deleteIfExists(csv);
+            Files.deleteIfExists(auditDirectory.resolve("auditoria-factura.json"));
+            Files.deleteIfExists(auditDirectory.resolve("auditoria-factura.csv"));
+            Files.deleteIfExists(auditDirectory);
         }
     }
 
@@ -48,7 +76,7 @@ public class MainConsoleAdvancedTest {
         try {
             System.setOut(new PrintStream(output, true, StandardCharsets.UTF_8));
             try (Scanner scanner = new Scanner(input)) {
-                Main.runCalculator(scanner,
+                MainTestHarness.runCalculator(scanner,
                         (start, end) -> java.util.Map.of(start, new BigDecimal("0.20")));
             }
         } finally {

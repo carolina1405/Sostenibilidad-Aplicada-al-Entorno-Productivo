@@ -48,6 +48,20 @@ public class CsvConsumptionParserTest {
 
             Files.write(file, List.of(
                     "fecha-hora;consumo_kWh",
+                    "2026-01-01T00:00:00+01:00;0.100"),
+                    StandardCharsets.UTF_8);
+            try {
+                new CsvConsumptionParser().parse(file, YearMonth.of(2026, 8));
+                throw new AssertionError("debe rechazar lecturas de otro mes");
+            } catch (CsvValidationException expected) {
+                if (!expected.getMessage().contains("2026-08-01")
+                        || !expected.getMessage().contains("año y mes")) {
+                    throw expected;
+                }
+            }
+
+            Files.write(file, List.of(
+                    "fecha-hora;consumo_kWh",
                     "2026-10-25T02:00:00+02:00;0.100",
                     "2026-10-25T02:00:00+01:00;0.200"),
                     StandardCharsets.UTF_8);
@@ -57,6 +71,31 @@ public class CsvConsumptionParserTest {
                     || autumnHours.get(0).timestamp().equals(autumnHours.get(1).timestamp())) {
                 throw new AssertionError("las dos horas locales repetidas del cambio otoñal "
                         + "deben conservar instantes distintos");
+            }
+
+            Files.write(file, List.of(
+                    "consumo_kWh,fecha-hora",
+                    "0,555,2026-08-10T10:00:00+02:00"),
+                    StandardCharsets.UTF_8);
+            List<model.ConsumptionRecord> reversedColumns =
+                    new CsvConsumptionParser().parse(file, YearMonth.of(2026, 8));
+            if (reversedColumns.size() != 1
+                    || reversedColumns.get(0).consumption().compareTo(new BigDecimal("0.555")) != 0) {
+                throw new AssertionError("debe reconocer cabeceras comunes y coma decimal "
+                        + "con las columnas invertidas");
+            }
+
+            Files.write(file, List.of(
+                    "fecha-hora;consumo_kWh",
+                    "2026-08-10T10:15:00+02:00;0.100"),
+                    StandardCharsets.UTF_8);
+            try {
+                new CsvConsumptionParser().parse(file, YearMonth.of(2026, 8));
+                throw new AssertionError("los datos cuarto-horarios deben rechazarse explícitamente");
+            } catch (CsvValidationException expected) {
+                if (!expected.getMessage().contains("cuarto-horarios")) {
+                    throw expected;
+                }
             }
 
             Files.write(file, List.of(

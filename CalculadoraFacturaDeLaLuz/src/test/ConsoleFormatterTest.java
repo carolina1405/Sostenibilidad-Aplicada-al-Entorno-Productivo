@@ -54,12 +54,15 @@ public class ConsoleFormatterTest {
         }
 
         String report = output.toString(StandardCharsets.UTF_8);
-        assertContains(report, "ESTIMACIÓN PVPC");
+        assertContains(report, "ESTIMACIÓN PVPC - NO VERIFICADA");
         assertContains(report, "Rango de lecturas");
-        assertContains(report, "Cobertura horaria : 1 / 744 horas");
+        assertContains(report, "Cobertura horaria");
+        assertContains(report, "1 / 744 h");
         assertContains(report, "AVISO: Cobertura incompleta");
         assertContains(report, "HORAS CON PVPC MÁS CARO");
         assertContains(report, "DESGLOSE ESTIMADO");
+        assertContains(report, "Sin red. (€)");
+        assertContains(report, "╔");
         assertContains(report, "TOTAL A PAGAR");
         System.out.println("ConsoleFormatterTest: OK");
     }

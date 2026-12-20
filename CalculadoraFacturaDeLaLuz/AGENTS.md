@@ -11,7 +11,7 @@ Aplicación Java (JDK 17+) que calcula una estimación de la factura eléctrica 
 - **Lenguaje / Versión**: Java 17+
 - **Entrada Principal**: Archivo CSV con consumo horario y fecha en formato ISO-8601 con zona horaria/desplazamiento UTC.
 - **Servicio Externo**: API de ESIOS (Red Eléctrica) vía HTTP (cabecera `x-api-key`).
-- **Parámetros Configurables**: Potencia contratada, precio de potencia, impuesto eléctrico, alquiler de contador e IVA.
+- **Reglas Configurables**: Catálogo verificado predeterminado en `resources/config/verified-pvpc-rules.properties`; ejemplos no verificados separados en `resources/config/example-pvpc-rules.properties`.
 
 ---
 
@@ -42,20 +42,25 @@ java -cp out test.CsvPathResolutionTest
 java -cp out test.EsiosResponseParserTest
 java -cp out test.ConsoleFormatterTest
 java -cp out test.AdvancedInvoiceCalculatorTest
-java -cp out MainConsoleAdvancedTest
+java -cp out test.MainConsoleAdvancedTest
+java -cp out test.RuleCatalogTest
+java -cp out test.MainNonInteractiveTest
 ```
 
 ---
 
 ## 3. Estado Actual y Componentes Clave
 
-1. **`Main`**: Punto de entrada. Solicita año/mes, periodo observado o mes completo, configuración simple o avanzada, ruta CSV y parámetros de cálculo; consulta ESIOS mediante `ESIOS_API_TOKEN`.
-2. **Paquetes**:
+1. **`Main`**: Punto de entrada interactivo y CLI. Admite periodo de facturación por fechas, 2.0TD P1/P2 por defecto y configuración avanzada; consulta ESIOS mediante `ESIOS_API_TOKEN`.
+2. **Catálogos de reglas**: el catálogo verificado predeterminado está vacío hasta registrar valores y fuentes oficiales completas. Los valores heredados solo aparecen en el catálogo de ejemplos y requieren modo `estimate`.
+3. **Paquetes**:
    - **`model`**: periodos, lecturas, tramos de potencia, régimen fiscal, cargos y resultados como records Java 17.
    - **`parser`**: `CsvConsumptionParser`, con lectura, validación y resolución de rutas CSV.
    - **`client`**: `EsiosPriceClient` e `EsiosPriceService`, con acceso HTTP y caché de respuestas.
    - **`service`**: `InvoiceCalculator`, motor numérico de la factura.
    - **`console`**: `ConsoleFormatter`, presentación alineada de resultados.
+   - **`config`**: catálogo versionado de reglas regulatorias.
+   - **`audit`**: exportación de cálculos a JSON y CSV sin token.
    - **`test`**: pruebas locales sin red para parser, cálculo y resolución de rutas.
 3. **`GeneradorCSV`**: Herramienta auxiliar para generar escenarios de prueba en CSV:
    - `agosto_2026.csv` / `caso_mes_completo.csv`: Mes completo.
@@ -82,6 +87,17 @@ java -cp out MainConsoleAdvancedTest
 - Los periodos naturales se cuentan con `Europe/Madrid`; cobertura horaria debe respetar días de 23 o 25 horas en cambios DST.
 - Cobertura incompleta se advierte o se rechaza según `CoveragePolicy`; no se extrapola consumo.
 - El cálculo simple anterior se conserva como adaptador compatible.
+- El modo 2.0TD de consola define dos tramos de potencia P1/P2; no asigna horas de energía a dichos tramos, pues la energía se calcula con el precio horario PVPC recibido.
+- `RuleCatalog` carga por defecto `verified-pvpc-rules.properties`; los ejemplos se cargan explícitamente con `loadExamples()`. Cada regla real debe tener fuentes estructuradas por campo y taxonomía fiscal/aplicabilidad del mínimo IEE.
+- La aplicación admite `--mode real|estimate`; real es el modo predeterminado y rechaza reglas no verificadas, fuentes incompletas, datos ambiguos y sobrescrituras regulatorias. Sin reglas verificadas configuradas, real queda bloqueado.
+- Los periodos que atraviesan una frontera de vigencia se rechazan explícitamente; no se mezclan reglas ni se prorratea con información ausente.
+- El mínimo IEE se deja vacío y no se aplica salvo que el usuario o una regla verificada lo configure para el suministro y vigencia aplicables.
+- Un mínimo IEE manual requiere confirmar `--confirm-iee-minimum-applicability`; registrar si se confirmó y advertir en consola cuando no exista confirmación.
+- ESIOS recibe el indicador y `geo_id` configurados. Consola y auditoría guardan zona y rango consultado, nunca el token.
+- `Main` admite CLI con `--mode`, `--file`, fechas o año/mes, potencia P1/P2, ajustes fiscales y exportación `--audit-json`/`--audit-csv`; el token sigue exclusivamente en el entorno.
+- El CSV admite encabezados habituales y columnas en orden inverso cuando la cabecera permite identificarlas; filas cuarto-horarias se rechazan explícitamente en vez de transformarse.
+- La auditoría conserva modo, parámetros no secretos, reglas/fuentes estructuradas, precios horarios usados, líneas brutas y redondeadas, bases fiscales, cobertura y advertencias.
+- No afirmar concordancia con facturas reales sin fixtures anonimizados y datos de referencia verificables; los casos sintéticos no son golden tests regulatorios.
 - Se acepta el BOM UTF-8 al comienzo del CSV.
 - ESIOS consulta el periodo en tramos de siete días y reutiliza una instancia de `HttpClient`.
 - La respuesta JSON de ESIOS se interpreta estructuralmente, no con expresiones regulares.
@@ -164,7 +180,7 @@ Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módu
 ## 5. Directrices para el Agente de IA (AI Coding Rules)
 
 1. **Cambios Incrementales**: Realizar modificaciones modulares comprobando la compilación mediante el comando de PowerShell descrito anteriormente tras cada cambio relevante.
-2. **Preservar Valores por Defecto**: Mantener los parámetros por defecto configurados en la aplicación (Potencia: 0,078 €/kW/día, Contador: 0,027 €/día, Impuesto eléctrico: 5,1127 %, IVA: 21 %).
+2. **Preservar Valores de Ejemplo**: Los valores históricos (0,078 €/kW/día, contador 0,027 €/día, IEE 5,1127 %, IVA 21 %) solo pueden mantenerse identificados como ilustrativos hasta verificarlos con fuentes oficiales. No etiquetarlos como tarifa vigente; reemplazar o versionar las reglas con publicaciones BOE/CNMC/REE antes de una estimación normativa.
 3. **No romper la compatibilidad de lectura**: Conservar el soporte flexible para delimitadores en el CSV.
 4. **Tratamiento Explicito de Excepciones**: Al añadir o modificar métodos, asegurar que cada ruta de error potencial tenga su correspondiente bloque `try-catch` especializado.
 5. **Validación Automática**: Ejecutar `GeneradorCSV`, las tres pruebas locales y `Main` con casos de prueba tras cualquier refactorización del cálculo.

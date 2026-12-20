@@ -198,7 +198,8 @@ public final class InvoiceCalculator {
                 rawMeterRental, meterLine));
         lines.addAll(additionalLines);
         lines.add(new InvoiceLineItem("VAT",
-                "IVA (" + formatCompact(taxRegime.vatPercent()) + "%)", rawVat, vatLine));
+                request.metadata().indirectTaxName() + " ("
+                        + formatCompact(taxRegime.vatPercent()) + "%)", rawVat, vatLine));
 
         BigDecimal totalBill = lines.stream()
                 .map(InvoiceLineItem::amount)
@@ -223,20 +224,35 @@ public final class InvoiceCalculator {
             warnings.add("El término de energía incluye solo las lecturas presentes y puede "
                     + "infravalorar el periodo facturado.");
         }
-        if (minimum.isEmpty()) {
+        if (minimum.isEmpty() && !request.metadata().minimumTaxApplicability()
+                .equalsIgnoreCase("NOT_APPLICABLE")) {
             warnings.add("No se configuró un mínimo del impuesto eléctrico; confirme si aplica "
                     + "al suministro y periodo.");
+        } else if (!Boolean.parseBoolean(request.metadata().inputs()
+                .getOrDefault("minimumIeeEligibilityConfirmed", "false"))) {
+            warnings.add("Se aplicó un mínimo del impuesto eléctrico sin confirmación documentada "
+                    + "de su elegibilidad.");
+        }
+        if (!request.metadata().rulesVerified()) {
+            warnings.add("La regla " + request.metadata().rulesVersion()
+                    + " no está verificada con fuentes oficiales; el cálculo es ilustrativo.");
         }
 
         return new InvoiceResult(period, records, totalConsumption, rawEnergyCost, energyLine,
                 weightedAverage, powerLine, electricityTaxBase, electricityTaxLine,
                 meterLine, vatBase, vatLine, additionalLines, lines, money(totalBill),
-                expectedReadings, records.size(), warnings, roundingPolicy);
+                expectedReadings, records.size(), warnings, roundingPolicy, request.metadata());
     }
 
     private static void validateRequest(InvoiceRequest request) {
         if (request == null) {
             throw new InvoiceCalculationException("la solicitud de cálculo no puede ser nula.");
+        }
+        if (request.metadata() != null
+                && request.metadata().calculationMode().equalsIgnoreCase("real")
+                && !request.metadata().realVerified()) {
+            throw new InvoiceCalculationException("el cálculo real requiere reglas verificadas "
+                    + "y fuentes estructuradas completas.");
         }
         if (request.billingPeriod() == null) {
             throw new InvoiceCalculationException("el periodo facturado no puede ser nulo.");
@@ -269,6 +285,23 @@ public final class InvoiceCalculator {
                 || taxRegime.energyTreatment() == null || taxRegime.powerTreatment() == null) {
             throw new InvoiceCalculationException("el régimen fiscal no está completo.");
         }
+        boolean minimumConfirmed = Boolean.parseBoolean(request.metadata().inputs()
+                .getOrDefault("minimumIeeEligibilityConfirmed", "false"));
+        if (taxRegime.minimumElectricityTaxPerMWh().isPresent() && !minimumConfirmed) {
+            throw new InvoiceCalculationException("el mínimo del impuesto eléctrico requiere "
+                    + "confirmación explícita de aplicabilidad.");
+        }
+        if (request.metadata().calculationMode().equalsIgnoreCase("real")) {
+            if (request.metadata().minimumTaxApplicability().equalsIgnoreCase("CONDITIONAL")
+                    && !minimumConfirmed) {
+                throw new InvoiceCalculationException("el modo real requiere confirmar la "
+                        + "aplicabilidad condicional del mínimo IEE.");
+            }
+            if (request.metadata().minimumTaxApplicability().equalsIgnoreCase("NOT_APPLICABLE")
+                    && taxRegime.minimumElectricityTaxPerMWh().isPresent()) {
+                throw new InvoiceCalculationException("la regla fiscal indica que el mínimo IEE no aplica.");
+            }
+        }
         requireNonNegative(taxRegime.electricityTaxPercent(), "el impuesto eléctrico");
         requireNonNegative(taxRegime.vatPercent(), "el IVA");
         taxRegime.minimumElectricityTaxPerMWh().ifPresent(value ->
@@ -290,6 +323,9 @@ public final class InvoiceCalculator {
         }
         if (request.coveragePolicy() == null || request.roundingPolicy() == null) {
             throw new InvoiceCalculationException("la política de cobertura y redondeo es obligatoria.");
+        }
+        if (request.metadata() == null) {
+            throw new InvoiceCalculationException("los metadatos de trazabilidad no pueden ser nulos.");
         }
         for (int i = 0; i < request.consumptionRecords().size(); i++) {
             ConsumptionRecord record = request.consumptionRecords().get(i);

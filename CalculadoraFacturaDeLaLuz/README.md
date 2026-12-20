@@ -1,40 +1,30 @@
 # Calculadora de factura eléctrica
 
-Aplicación Java 17 que calcula una estimación de la factura eléctrica a partir de consumos horarios almacenados en un CSV y de los precios PVPC del indicador ESIOS 1001.
+Aplicación Java 17 para estimar una factura eléctrica con consumos horarios CSV y precios horarios PVPC de ESIOS (indicador 1001 por defecto). Admite periodos de potencia P1/P2/P3, fiscalidad configurable, cobertura parcial y exportación de auditoría.
 
-## Requisitos
+> **Estado regulatorio:** el catálogo verificado `resources/config/verified-pvpc-rules.properties` está vacío porque faltan valores oficiales completos y sus fuentes por campo. Por tanto, el **modo real está bloqueado**. Los valores históricos solo están en `example-pvpc-rules.properties` y requieren escoger el modo de estimación y confirmar su uso.
+
+## Requisitos y token
 
 - JDK 17 o posterior.
 - Conexión a Internet para consultar ESIOS.
-- Un token personal de ESIOS, disponible en [esios.ree.es/es/token](https://www.esios.ree.es/es/token).
-
-El token se obtiene exclusivamente de la variable de entorno `ESIOS_API_TOKEN` y se envía mediante la cabecera `x-api-key`. No se acepta como argumento de línea de comandos ni se guarda en el código.
-
-## Configuración del token
+- Token personal de ESIOS, configurado solo en la variable de entorno `ESIOS_API_TOKEN`. Nunca se acepta como argumento ni se escribe en la auditoría.
 
 En PowerShell:
 
 ```powershell
-$env:ESIOS_API_TOKEN = "PEGA_AQUI_TU_TOKEN"
+$env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
 if ($env:ESIOS_API_TOKEN) { "Token configurado" } else { "Falta el token" }
 ```
 
-También puede configurarse para el usuario:
+## Compilación, ejecución y generación de datos
 
-```powershell
-[Environment]::SetEnvironmentVariable("ESIOS_API_TOKEN", "PEGA_AQUI_TU_TOKEN", "User")
-```
-
-En IntelliJ, añade `ESIOS_API_TOKEN=tu_token` en **Run → Edit Configurations → Environment variables**.
-
-## Comandos de compilación, ejecución y generación de datos
-
-Las clases fuente residen en `src/<paquete>/*.java` y el código compilado se ubica en `out/`.
+Las clases fuente residen en `src/<paquete>/*.java`; los `.class` se generan en `out/`.
 
 Desde la carpeta del proyecto:
 
 ```powershell
-# Configurar la variable de entorno para el token de ESIOS (OBLIGATORIO para Main)
+# Configurar el token de ESIOS (necesario para Main, no para pruebas)
 $env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
 
 $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
@@ -45,126 +35,100 @@ javac --release 17 -d out $sources
 # Generar datos CSV de prueba
 java -cp out GeneradorCSV
 
-# Ejecutar la aplicación principal
+# Ejecutar la aplicación interactiva; selecciona modo real o estimación
 java -cp out Main
 
 # Ejecutar las pruebas locales
-java -cp out test.InvoiceCalculatorTest
 java -cp out test.CsvConsumptionParserTest
 java -cp out test.CsvPathResolutionTest
 java -cp out test.EsiosResponseParserTest
 java -cp out test.ConsoleFormatterTest
+java -cp out test.InvoiceCalculatorTest
 java -cp out test.AdvancedInvoiceCalculatorTest
-java -cp out MainConsoleAdvancedTest
+java -cp out test.MainConsoleAdvancedTest
+java -cp out test.RuleCatalogTest
+java -cp out test.MainNonInteractiveTest
 ```
 
-`GeneradorCSV` y las pruebas son independientes de ESIOS. `Main` requiere un token válido y conexión de red.
+`GeneradorCSV` y las pruebas funcionan sin token ni red. `Main` consulta ESIOS en tramos y requiere un token válido.
 
-### Opciones de consola
+### Modo interactivo y modo no interactivo
 
-`Main` permite elegir entre periodo observado o mes completo y entre configuración simple o avanzada. La configuración simple conserva un único periodo de potencia y los valores predeterminados. La avanzada permite activar P1/P2/P3 y configurar su potencia y precio diario; además permite configurar el mínimo IEE, la base fiscal de cada concepto, cargos o descuentos, la política ante cobertura incompleta y el redondeo de bases.
+El flujo interactivo ofrece como modo sencillo la configuración de potencia P1/P2 2.0TD, un periodo observado o mes completo y valores fiscales desde el catálogo. El modo avanzado permite P1/P2/P3, ajustes fiscales, mínimo IEE introducido explícitamente, cargos/descuentos, política de cobertura y redondeo.
 
-El mínimo IEE introducido se aplica a todo el consumo de la solicitud. Configúralo solo si resulta aplicable al suministro y periodo facturado. La configuración avanzada de periodos no infiere calendarios horarios ni festivos: usa los tramos y precios proporcionados.
+También se puede ejecutar por argumentos, sin preguntas. El modo predeterminado es `real`; como no hay reglas verificadas, ese modo falla de forma explícita hasta que se aporten. Para cálculos de demostración hay que elegir `estimate`:
 
-## Estructura del proyecto
+```powershell
+java -cp out Main `
+  --mode estimate `
+  --file agosto_2026.csv `
+  --start-date 2026-08-01 --end-date 2026-08-31 `
+  --power-p1 4.5 --power-p2 4.5 `
+  --confirm-unverified-rules `
+  --audit-json auditoria.json --audit-csv auditoria.csv
+```
 
-- `Main`: punto de entrada y flujo interactivo de consola; permite configuración simple o avanzada.
-- `GeneradorCSV`: genera escenarios horarios de prueba.
-- `model`: periodos de facturación, lecturas, precios, tramos de potencia, cargos, régimen fiscal y resultados inmutables (records Java 17).
-- `parser`: lectura, validación y resolución de rutas CSV.
-- `client`: cliente HTTP de ESIOS, interfaz mockeable y caché de respuestas.
-- La respuesta JSON de ESIOS se parsea estructuralmente, sin expresiones regulares.
-- `service`: motor de cálculo financiero.
-- `console`: formato y presentación alineada de resultados.
-- `test`: pruebas locales aisladas del motor, parser y rutas.
+Como alternativa a las fechas se puede indicar `--year 2026 --month 8`. `--period-mode` acepta `month`, `exact` u `observed`; `month` y `exact` usan los límites indicados, mientras que `observed` calcula los fijos entre el primer y último día con lecturas. Las fechas son fechas locales completas (no horas arbitrarias). Para otros valores se admiten, entre otros, `--rate-p1`, `--rate-p2`, `--power-p3`, `--rate-p3`, `--iee`, `--vat`, `--meter`, `--iee-minimum-eur-mwh`, `--territory`, `--tariff`, `--rules`, `--coverage`, `--rounding`, `--esios-indicator-id`, `--esios-geo-id` y `--esios-zone`. Ejecuta `java -cp out Main --help` para ver la sintaxis.
 
-## Entrada CSV
+El modo no interactivo admite `--mode real|estimate`; si se omite, usa `real`. Las reglas no verificadas solo se cargan en `estimate` y requieren `--confirm-unverified-rules`. Una regla real necesita estar marcada como verificada, incluir fuentes oficiales/contractuales estructuradas por campo y definir el tratamiento fiscal. El modo real rechaza las reglas incompletas, los cambios manuales de valores regulatorios y las reglas no verificadas.
 
-Se admiten `;`, `,` y espacios como separadores:
+El mínimo IEE tiene aplicabilidad `NOT_APPLICABLE`, `CONDITIONAL` o `UNKNOWN`. No se añade automáticamente si la elegibilidad no está determinada; los casos condicionales requieren confirmación interactiva o `--confirm-iee-minimum-applicability`. La calculadora rechaza aplicar un mínimo sin esa confirmación.
+
+## Reglas, precios y fiscalidad
+
+El catálogo real predeterminado es `resources/config/verified-pvpc-rules.properties`. Actualmente contiene `rule.count=0`; no se asigna ningún valor regulatorio sin respaldo comprobable. El archivo de demostración `resources/config/example-pvpc-rules.properties` conserva los valores históricos, marcados como no verificados, únicamente para modo `estimate`.
+
+El formato `.properties` de una regla verificada define versión, vigencia, territorio, tarifa, potencia, IEE y aplicabilidad del mínimo, IVA/IGIC/IPSI, alquiler, geo/indicador/zona ESIOS y tratamiento tributario. Las fuentes se registran como `rule.N.source.count` y `rule.N.source.K.{field,type,reference,url,publicationDate,consultedDate,note}`. Se exige una fuente adecuada para cada campo crítico, con tipo BOE/CNMC/REE/CONTRACT/INVOICE, referencia, URL, fecha de consulta y nota. Las fuentes BOE/CNMC/REE requieren también fecha de publicación. Puede cargarse un catálogo propio mediante `--rules`; en modo real no basta con escribir `verified=true`: el cargador comprueba campos, aplicabilidad y fuentes.
+
+Los tipos de impuesto indirecto se identifican por territorio: IVA para Península/Baleares, IGIC para Canarias e IPSI para Ceuta/Melilla. No hay reglas verificadas cargadas para ninguno; el catálogo de ejemplo solo cubre PENINSULA/2.0TD. Los precios de energía permanecen horarios según ESIOS; P1/P2/P3 se usan para potencia, no para asignar horas de energía.
+
+Si un periodo cruza un cambio de vigencia, se rechaza con un error explícito; no se mezclan reglas ni se prorratean silenciosamente. El cálculo de cruces por subperiodos requiere datos normativos completos para cada tramo y queda pendiente.
+
+Fuentes oficiales consultadas como marco legal (no utilizadas para inferir importes): [Ley 37/1992 del IVA, texto consolidado](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740), [Ley 38/1992 de Impuestos Especiales, texto consolidado](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28741) y [documentación de la API ESIOS](https://api.esios.ree.es/). La documentación ESIOS consultada no valida por sí sola el indicador/geo concreto que necesita una factura.
+
+**Datos oficiales pendientes para abrir el modo real:** resolución CNMC anual de peajes 2.0TD P1/P2 (y P3 si aplica); orden BOE/MITECO de cargos eléctricos de la misma vigencia; tipos y condiciones fiscales aplicables por territorio y fecha, incluido el mínimo IEE y sus supuestos; precio de alquiler del tipo concreto de contador o dato del contrato; correspondencia oficial de indicador ESIOS y geo_id con la zona; fuentes y tratamiento tributario por concepto. También hacen falta potencia contratada y condiciones contractuales del usuario.
+
+## CSV de consumos
+
+Se admiten separadores `;`, `,` o espacios, con encabezados comunes de fecha y consumo:
 
 ```text
 fecha-hora;consumo_kWh
-2026-08-05T07:00+02:00;0,555
-2026-08-05T08:00+02:00,0.555
-2026-08-05T09:00+02:00 0.555
+2026-08-05T07:00:00+02:00;0,555
+2026-08-05T08:00:00+02:00,0.555
+2026-08-05T09:00:00+02:00 0.555
 ```
 
-Reglas de validación:
+Se aceptan puntos o comas decimales, BOM UTF-8 y las dos columnas en orden inverso si hay encabezado reconocible. Las fechas deben incluir zona/desplazamiento ISO-8601 y corresponder al inicio de una hora. Los datos cuarto-horarios se rechazan explícitamente. También se rechazan registros vacíos, duplicados, negativos y fuera del periodo seleccionado. La hora repetida de otoño se distingue mediante su desplazamiento UTC.
 
-- La fecha debe incluir zona horaria o desplazamiento UTC.
-- La fecha debe coincidir con el inicio de una hora.
-- El consumo debe ser un número no negativo.
-- Se aceptan `.` y `,` como separadores decimales.
-- No se admiten CSV vacíos, fechas fuera del mes seleccionado ni fechas duplicadas.
-- Los huecos horarios o diarios se excluyen del consumo; no se rellenan con consumo cero.
-- Se admite un BOM UTF-8 al comienzo del archivo.
-- Los registros se ordenan por instante antes de calcularlos.
+Las horas omitidas no se consideran consumo cero ni se extrapolan. La cobertura informa de horas esperadas/registradas y advierte del efecto en energía y costes fijos; `--coverage strict` rechaza la cobertura incompleta.
 
-### Resolución de rutas
+`CsvConsumptionParser.resolveCsvPath` permite omitir la extensión `.csv`, conserva extensiones existentes (sin distinguir mayúsculas) y admite rutas entre comillas.
 
-Al introducir la ruta se puede omitir o incluir la extensión CSV:
+## Cálculo y redondeo
 
-- `documento` busca `documento.csv`.
-- `documento.csv` conserva la ruta.
-- `documento.CSV` conserva la mayúscula sin duplicar la extensión.
-- Se admiten rutas entre comillas simples o dobles.
+- Energía: suma de `kWh medidos × €/kWh PVPC` solo para filas presentes.
+- Potencia y alquiler: tarifa diaria × potencia (si corresponde) × días calendario facturados.
+- Impuestos: bases por concepto configurables con `TaxTreatment` y `TaxRegime`; el mínimo IEE opcional no se aplica automáticamente.
+- Importes mostrados por línea y total: `BigDecimal`, escala de 2 decimales y `HALF_UP`. El total suma líneas redondeadas. `RoundingPolicy` permite formar las bases fiscales con conceptos redondeados o con valores sin redondear.
+- El calendario horario respeta días de 23/25 horas. No se inventan consumos para huecos ni lecturas faltantes.
 
-## Cálculo
+El resultado es una **estimación informativa**, no una factura ni liquidación fiscal. Puede no incluir alquileres/servicios contractuales distintos, excesos de potencia, bono social, autoconsumo, descuentos, particularidades del contrato o cambios temporales de impuestos y cargos.
 
-Para cada fila presente, el programa empareja el consumo con el precio horario de ESIOS y calcula:
+## Salida y auditoría
 
-- Término de energía: suma de `consumo × precio`.
-- Precio medio ponderado.
-- Tres horas con el PVPC más caro y las tres más barato.
-- Término de potencia.
-- Impuesto eléctrico.
-- Alquiler del contador.
-- IVA.
-- Total estimado.
+La consola distingue `REAL VERIFICADO` de `ESTIMACIÓN/NO VERIFICADA`. JSON y CSV registran modo, periodo, inputs no secretos, fuentes estructuradas, zona y rango ESIOS, cobertura, precios horarios usados, líneas brutas/redondeadas, bases fiscales, política de redondeo, total y advertencias. Se excluyen token y campos de entrada con nombres de secreto.
 
-Al ejecutar `Main`, se elige entre calcular las fechas observadas del CSV o el mes natural completo. En modo observado, los costes diarios se aplican desde la primera hasta la última fecha registrada, inclusive. En modo mes completo, los costes fijos cubren el mes entero. La cobertura se compara con las horas reales del periodo, incluyendo el cambio de hora; la cobertura incompleta se muestra como advertencia y no se extrapola consumo. El modo de cálculo estricto puede rechazar periodos incompletos.
+No se incluyen golden tests activos de facturas reales porque no se han proporcionado facturas anonimizadas con desglose verificable. `src/test/resources/golden/README.md` especifica los datos que debe aportar el usuario. Los tests sintéticos no demuestran concordancia con facturas comerciales.
 
-Los huecos horarios o diarios no se rellenan con consumo cero. Los costes fijos sí incluyen los días naturales del periodo facturado, aunque no haya lecturas en todos ellos. Un precio PVPC ausente para una hora con consumo provoca un error; no se interpola.
+## Estructura
 
-El motor valida sus argumentos aunque se invoque fuera de la consola: rechaza consumos o parámetros nulos/negativos, fechas fuera del periodo, duplicados y listas vacías. Los precios PVPC negativos se conservan si los proporciona ESIOS.
-
-El cálculo avanzado recibe un `InvoiceRequest` y devuelve un `InvoiceResult`. `BillingPeriod` separa el periodo facturado de la cobertura del CSV; `PowerTariff` admite periodos `SINGLE`, `P1`, `P2` y `P3`; `TaxRegime` permite configurar tipos, un mínimo del impuesto eléctrico cuando sea aplicable y el tratamiento fiscal de energía y potencia; `AdditionalCharge` permite añadir importes con tratamiento fiscal configurable. `TaxTreatment` define si cada concepto entra en la base del impuesto eléctrico y/o del IVA. Configurar el mínimo por MWh implica que es aplicable a todo el consumo de la solicitud; debe dejarse vacío si no corresponde. La asignación horaria de periodos tarifarios debe configurarse según el contrato y calendario aplicables.
-
-Los importes usan `BigDecimal` y `RoundingMode.HALF_UP`, con escala monetaria de 2 decimales. `RoundingPolicy` permite calcular bases fiscales con importes sin redondear o con líneas previamente redondeadas. Las líneas mostradas se redondean a céntimos y el total suma esas líneas, de modo que el desglose concilia. La firma simple previa de `InvoiceCalculator.calculate(...)` se conserva como adaptador de un periodo.
-
-Los valores predeterminados de la interfaz son:
-
-- Potencia: introducida por consola.
-- Precio de potencia: 0,078 €/kW/día.
-- Alquiler del contador: 0,027 €/día.
-- Impuesto eléctrico: 5,1127 %.
-- IVA: 21 %.
-
-El resultado no contempla otros conceptos, descuentos ni cambios legales posteriores.
-
-### Limitaciones de la estimación
-
-El resultado es informativo, no una factura ni una liquidación fiscal. No modela automáticamente festivos/calendarios de periodos, condiciones específicas del contrato, bono social, excesos de potencia, descuentos ni todos los posibles cargos. Los tipos fiscales y la eventual aplicación del mínimo del impuesto eléctrico deben verificarse para el uso y las fechas facturadas; el valor predeterminado no garantiza vigencia legal.
-
-## Manejo de excepciones
-
-El proyecto usa excepciones específicas según la responsabilidad:
-
-- `CsvValidationException`: datos, fechas, duplicados y consumos inválidos.
-- `CsvFileException`: archivo CSV no encontrado, denegado o no legible.
-- `EsiosConfigurationException`: falta o ausencia válida de `ESIOS_API_TOKEN`.
-- `EsiosApiException`: errores HTTP, timeout, interrupción o respuesta inválida de ESIOS.
-- `InvoiceCalculationException`: datos insuficientes para el motor de cálculo.
-
-Los errores incluyen contexto y, cuando corresponde, el número de línea del CSV. No se utilizan bloques `catch (Exception)` ni `catch (RuntimeException)` para ocultar fallos.
-
-## Archivos de prueba
-
-`GeneradorCSV` crea:
-
-- `agosto_2026.csv` y `caso_mes_completo.csv`: mes completo.
-- `caso_mes_incompleto.csv`: periodo parcial desde el 5 de agosto.
-- `caso_huecos_entre_horas.csv`: horas omitidas dentro del mismo día.
-- `caso_huecos_entre_dias.csv`: varios días sin registros.
-- `caso_un_registro.csv`: único registro horario.
-- `consumo-ejemplo-enero-2026.csv`: ejemplo de enero con separador coma.
+- `Main`: entrada interactiva y CLI.
+- `config`: carga y selección de reglas versionadas.
+- `model`: lecturas, periodo, tarifa, régimen fiscal, metadatos y resultados.
+- `parser`: lectura y validación de CSV.
+- `client`: cliente ESIOS configurable y parser estructural de respuesta JSON.
+- `service`: cálculo de factura.
+- `audit`: exportación JSON/CSV.
+- `console`: presentación de resultados.
+- `test`: pruebas locales ejecutables.

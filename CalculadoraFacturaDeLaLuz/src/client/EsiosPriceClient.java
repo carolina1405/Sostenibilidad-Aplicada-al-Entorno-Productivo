@@ -1,5 +1,8 @@
 package client;
 
+import config.RuleCatalog;
+import model.RegulatoryRule;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.URI;
@@ -10,13 +13,15 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 public final class EsiosPriceClient implements EsiosPriceService {
-    private static final String API_URL = "https://api.esios.ree.es/indicators/1001";
+    private static final String API_URL = "https://api.esios.ree.es/indicators/";
     private static final java.time.Duration RANGE_SIZE = java.time.Duration.ofDays(7);
     private static final HttpClient HTTP_CLIENT = HttpClient.newBuilder()
             .connectTimeout(java.time.Duration.ofSeconds(15))
@@ -28,7 +33,21 @@ public final class EsiosPriceClient implements EsiosPriceService {
 
     @Override
     public Map<Instant, BigDecimal> fetchHourlyPrices(Instant start, Instant end) throws IOException {
-        String cacheKey = start + "/" + end;
+        RegulatoryRule rule = RuleCatalog.loadDefault().select(
+                LocalDate.now(ZoneId.of("Europe/Madrid")), "PENINSULA", "2.0TD");
+        return fetchHourlyPrices(start, end, rule.esiosIndicatorId(), rule.esiosGeoId());
+    }
+
+    @Override
+    public Map<Instant, BigDecimal> fetchHourlyPrices(Instant start, Instant end,
+                                                      int indicatorId, int geoId) throws IOException {
+        if (start == null || end == null || !end.isAfter(start)) {
+            throw new EsiosApiException("el rango horario solicitado a ESIOS no es válido.");
+        }
+        if (indicatorId <= 0 || geoId <= 0) {
+            throw new EsiosApiException("el indicador y la zona ESIOS deben ser positivos.");
+        }
+        String cacheKey = indicatorId + "/" + geoId + "/" + start + "/" + end;
         Map<Instant, BigDecimal> cached = cache.get(cacheKey);
         if (cached != null) {
             return Map.copyOf(cached);
@@ -46,7 +65,13 @@ public final class EsiosPriceClient implements EsiosPriceService {
             if (rangeEnd.isAfter(end)) {
                 rangeEnd = end;
             }
-            allPrices.putAll(fetchRange(rangeStart, rangeEnd, apiKey));
+            Map<Instant, BigDecimal> rangePrices =
+                    fetchRange(rangeStart, rangeEnd, apiKey, indicatorId, geoId);
+            if (rangePrices.isEmpty()) {
+                throw new EsiosApiException("ESIOS no devolvió valores para el tramo "
+                        + rangeStart + " - " + rangeEnd + ".");
+            }
+            allPrices.putAll(rangePrices);
             rangeStart = rangeEnd;
         }
         if (allPrices.isEmpty()) {
@@ -57,12 +82,13 @@ public final class EsiosPriceClient implements EsiosPriceService {
         return immutablePrices;
     }
 
-    private Map<Instant, BigDecimal> fetchRange(Instant start, Instant end, String apiKey)
+    private Map<Instant, BigDecimal> fetchRange(Instant start, Instant end, String apiKey,
+                                                int indicatorId, int geoId)
             throws IOException {
         String query = "?start_date=" + encode(DateTimeFormatter.ISO_INSTANT.format(start))
                 + "&end_date=" + encode(DateTimeFormatter.ISO_INSTANT.format(end))
-                + "&geo_ids%5B%5D=8741";
-        HttpRequest request = HttpRequest.newBuilder(URI.create(API_URL + query))
+                + "&geo_ids%5B%5D=" + geoId;
+        HttpRequest request = HttpRequest.newBuilder(URI.create(API_URL + indicatorId + query))
                 .timeout(java.time.Duration.ofSeconds(30))
                 .header("Accept", "application/json")
                 .header("x-api-key", apiKey)

@@ -6,6 +6,7 @@ import model.ConsumptionRecord;
 import model.CoveragePolicy;
 import model.InvoiceRequest;
 import model.InvoiceResult;
+import model.InvoiceMetadata;
 import model.PowerPeriod;
 import model.PowerTariff;
 import model.RoundingPolicy;
@@ -112,7 +113,7 @@ public class AdvancedInvoiceCalculatorTest {
                 "OTHER", "Cargo sujeto a ambos impuestos", new BigDecimal("0.50"),
                 TaxTreatment.electricityAndVat());
 
-        InvoiceResult result = CALCULATOR.calculate(request(period,
+        InvoiceRequest minimumRequest = request(period,
                 List.of(new ConsumptionRecord(hour, BigDecimal.ONE)),
                 Map.of(hour, new BigDecimal("0.10")),
                 power, BigDecimal.ZERO, TaxTreatment.none(),
@@ -120,12 +121,24 @@ public class AdvancedInvoiceCalculatorTest {
                         Optional.of(new BigDecimal("200")), true,
                         TaxTreatment.electricityAndVat(), TaxTreatment.electricityAndVat()),
                 List.of(surcharge), CoveragePolicy.REPORT_INCOMPLETE,
-                RoundingPolicy.UNROUNDED_TAX_BASES));
+                RoundingPolicy.UNROUNDED_TAX_BASES);
+        try {
+            CALCULATOR.calculate(minimumRequest);
+            throw new AssertionError("el mínimo IEE debe exigir confirmación explícita");
+        } catch (InvoiceCalculationException expected) {
+            if (!expected.getMessage().contains("confirmación explícita")) {
+                throw expected;
+            }
+        }
+        InvoiceResult result = CALCULATOR.calculate(withMinimumConfirmed(minimumRequest));
 
         assertDecimal("0.70", result.powerCost(), "potencia por tramos");
         assertDecimal("0.20", result.electricityTax(), "mínimo del impuesto eléctrico");
         assertDecimal("0.10", result.energyCost(), "energía");
         assertDecimal("0.32", result.vat(), "IVA sobre conceptos configurados");
+        if (result.warnings().stream().anyMatch(warning -> warning.contains("elegibilidad"))) {
+            throw new AssertionError("el mínimo IEE confirmado no debe generar aviso de elegibilidad");
+        }
         if (result.lines().stream().noneMatch(line -> line.code().equals("POWER_P3"))) {
             throw new AssertionError("debe conservarse el desglose de potencia P3");
         }
@@ -180,6 +193,16 @@ public class AdvancedInvoiceCalculatorTest {
             RoundingPolicy rounding) {
         return new InvoiceRequest(period, readings, prices, power, meterRentalPerDay,
                 meterTreatment, taxRegime, additional, coverage, rounding);
+    }
+
+    private static InvoiceRequest withMinimumConfirmed(InvoiceRequest request) {
+        InvoiceMetadata metadata = new InvoiceMetadata("test-estimate", List.of(), false,
+                "PENINSULA", "2.0TD", 1001, 8741, "Península", null, null,
+                Map.of("minimumIeeEligibilityConfirmed", "true"));
+        return new InvoiceRequest(request.billingPeriod(), request.consumptionRecords(),
+                request.pricesPerKwh(), request.powerTariff(), request.meterRentalPerDay(),
+                request.meterRentalTaxTreatment(), request.taxRegime(), request.additionalCharges(),
+                request.coveragePolicy(), request.roundingPolicy(), metadata);
     }
 
     private static void assertRejected(Runnable action) {

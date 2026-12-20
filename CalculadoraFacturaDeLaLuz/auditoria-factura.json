@@ -1,0 +1,25 @@
+{
+  "informe": "Estimación de factura eléctrica",
+  "periodoFacturado": "2026-08-01 a 2026-08-31",
+  "diasFacturados": 31,
+  "consumoMedido": "570,348 kWh",
+  "coberturaHoraria": "744 de 744 horas",
+  "precioMedioPVPC": "0,16141 €/kWh",
+  "tarifa": "2.0TD - PENINSULA",
+  "zonaPVPC": "ESIOS 1001, geo 8741 (Península)",
+  "periodoPreciosPVPC": "01/08/2026 00:00 +02:00 a 01/09/2026 00:00 +02:00",
+  "versionReglas": "legacy-illustrative-2026-v1 (NO verificadas)",
+  "baseImpuestoElectrico": "114,30 €",
+  "baseIVA": "120,98 €",
+  "redondeo": "Bases fiscales redondeadas a céntimos (HALF_UP)",
+  "desglose": [
+    {"concepto": "Término de energía", "importe": "92,06 €"},
+    {"concepto": "Término de potencia P1 (0,078 €/kW/día)", "importe": "11,12 €"},
+    {"concepto": "Término de potencia P2 (0,078 €/kW/día)", "importe": "11,12 €"},
+    {"concepto": "Impuesto eléctrico (5,1127%)", "importe": "5,84 €"},
+    {"concepto": "Alquiler del contador (0,027 €/día)", "importe": "0,84 €"},
+    {"concepto": "IVA (21%)", "importe": "25,41 €"}
+  ],
+  "total": "146,39 €",
+  "avisos": ["No se configuró un mínimo del impuesto eléctrico; confirme si aplica al suministro y periodo.", "La regla legacy-illustrative-2026-v1 no está verificada con fuentes oficiales; el cálculo es ilustrativo."]
+}
