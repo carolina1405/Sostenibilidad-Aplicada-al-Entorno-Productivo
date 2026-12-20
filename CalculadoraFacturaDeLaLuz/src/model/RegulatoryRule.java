@@ -103,7 +103,7 @@ public record RegulatoryRule(
         return switch (territory.toUpperCase(java.util.Locale.ROOT)) {
             case "PENINSULA", "BALEARES" -> "IVA";
             case "CANARY_ISLANDS" -> "IGIC";
-            case "CEUTA_MELILLA" -> "IPSI";
+            case "CEUTA", "MELILLA", "CEUTA_MELILLA" -> "IPSI";
             default -> "";
         };
     }

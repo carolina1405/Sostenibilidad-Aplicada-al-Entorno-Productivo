@@ -1,0 +1,7 @@
+﻿fecha-hora;consumo_kWh
+
+# BOM, comentario, separadores mezclados y coma/punto decimal
+2026-08-10T10:00:00+02:00;0,555
+2026-08-10T12:00:00+02:00 0.755
+2026-08-10T14:00:00+02:00,0,875
+2026-08-10T16:00:00+02:00;0

@@ -24,13 +24,13 @@ Las clases fuente residen en `src/<paquete>/*.java`; los `.class` se generan en 
 Desde la carpeta del proyecto:
 
 ```powershell
-# Configurar el token de ESIOS (necesario para Main, no para pruebas)
+# Configurar el token de ESIOS (necesario al consultar precios, no para pruebas)
 $env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
 
 $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
 
 # Compilar
-javac --release 17 -d out $sources
+javac -encoding UTF-8 --release 17 -d out $sources
 
 # Generar datos CSV de prueba
 java -cp out GeneradorCSV
@@ -40,6 +40,7 @@ java -cp out Main
 
 # Ejecutar las pruebas locales
 java -cp out test.CsvConsumptionParserTest
+java -cp out test.CsvGeneratedFixturesTest
 java -cp out test.CsvPathResolutionTest
 java -cp out test.EsiosResponseParserTest
 java -cp out test.ConsoleFormatterTest
@@ -52,11 +53,20 @@ java -cp out test.MainNonInteractiveTest
 
 `GeneradorCSV` y las pruebas funcionan sin token ni red. `Main` consulta ESIOS en tramos y requiere un token válido.
 
+`GeneradorCSV` escribe los fixtures en el directorio actual; opcionalmente admite un directorio de salida:
+
+```powershell
+java -cp out GeneradorCSV
+java -cp out GeneradorCSV .\fixtures
+```
+
+Genera casos válidos de mes completo/parcial, huecos, registro único, BOM y comentarios, separadores y decimales mixtos, encabezado invertido y días DST de 23/25 horas. También crea archivos `caso_error_*.csv` para entradas vacías, cabeceras/filas no soportadas, fecha o zona inválida, cuarto horario, consumo inválido/negativo, periodo incorrecto y marcas duplicadas. `test.CsvGeneratedFixturesTest` genera los casos en un directorio temporal y verifica que el parser acepte los válidos y rechace los inválidos. Es una cobertura representativa de los formatos y validaciones implementados, no de toda entrada CSV malformada imaginable.
+
 ### Modo interactivo y modo no interactivo
 
-El flujo interactivo ofrece como modo sencillo la configuración de potencia P1/P2 2.0TD, un periodo observado o mes completo y valores fiscales desde el catálogo. El modo avanzado permite P1/P2/P3, ajustes fiscales, mínimo IEE introducido explícitamente, cargos/descuentos, política de cobertura y redondeo.
+El flujo interactivo ofrece como modo sencillo la configuración de potencia P1/P2 2.0TD, un periodo observado o mes completo y valores fiscales desde el catálogo. El modo avanzado permite P1/P2/P3, ajustes fiscales, mínimo IEE introducido explícitamente, cargos/descuentos, política de cobertura y redondeo. El menú de territorio solo muestra los territorios con una regla disponible para la fecha y tarifa elegidas; nunca sustituye un territorio no disponible por otro. Si se selecciona modo real y el catálogo verificado está vacío, la aplicación lo informa al inicio y ofrece continuar como estimación. El cambio requiere confirmación y, más adelante, también se debe confirmar el uso de las reglas no verificadas; si se rechaza, el cálculo se cancela.
 
-También se puede ejecutar por argumentos, sin preguntas. El modo predeterminado es `real`; como no hay reglas verificadas, ese modo falla de forma explícita hasta que se aporten. Para cálculos de demostración hay que elegir `estimate`:
+También se puede ejecutar por argumentos, sin preguntas. El modo predeterminado es `real`; el modo no interactivo no cambia automáticamente a estimación y falla de forma explícita si no encuentra reglas verificadas. Para cálculos de demostración hay que elegir `estimate`:
 
 ```powershell
 java -cp out Main `
@@ -72,21 +82,30 @@ Como alternativa a las fechas se puede indicar `--year 2026 --month 8`. `--perio
 
 El modo no interactivo admite `--mode real|estimate`; si se omite, usa `real`. Las reglas no verificadas solo se cargan en `estimate` y requieren `--confirm-unverified-rules`. Una regla real necesita estar marcada como verificada, incluir fuentes oficiales/contractuales estructuradas por campo y definir el tratamiento fiscal. El modo real rechaza las reglas incompletas, los cambios manuales de valores regulatorios y las reglas no verificadas.
 
+La consola lee y escribe en UTF-8. Compila siempre con `javac -encoding UTF-8 --release 17` para que los literales con acentos y símbolos se interpreten correctamente; el terminal usado también debe admitir UTF-8.
+
 El mínimo IEE tiene aplicabilidad `NOT_APPLICABLE`, `CONDITIONAL` o `UNKNOWN`. No se añade automáticamente si la elegibilidad no está determinada; los casos condicionales requieren confirmación interactiva o `--confirm-iee-minimum-applicability`. La calculadora rechaza aplicar un mínimo sin esa confirmación.
 
 ## Reglas, precios y fiscalidad
 
-El catálogo real predeterminado es `resources/config/verified-pvpc-rules.properties`. Actualmente contiene `rule.count=0`; no se asigna ningún valor regulatorio sin respaldo comprobable. El archivo de demostración `resources/config/example-pvpc-rules.properties` conserva los valores históricos, marcados como no verificados, únicamente para modo `estimate`.
+El catálogo real predeterminado es `resources/config/verified-pvpc-rules.properties`. Actualmente contiene `rule.count=0`; no se asigna ningún valor regulatorio sin respaldo comprobable. El catálogo de demostración `resources/config/example-pvpc-rules.properties` incluye PENINSULA, CANARY_ISLANDS, BALEARES, CEUTA y MELILLA para 2.0TD, únicamente en modo `estimate`. Los valores ilustrativos canarios y de Ceuta/Melilla (incluidos IGIC 7% e IPSI 4%) son supuestos de demostración, no tipos locales verificados ni una estimación fiable de una factura.
 
 El formato `.properties` de una regla verificada define versión, vigencia, territorio, tarifa, potencia, IEE y aplicabilidad del mínimo, IVA/IGIC/IPSI, alquiler, geo/indicador/zona ESIOS y tratamiento tributario. Las fuentes se registran como `rule.N.source.count` y `rule.N.source.K.{field,type,reference,url,publicationDate,consultedDate,note}`. Se exige una fuente adecuada para cada campo crítico, con tipo BOE/CNMC/REE/CONTRACT/INVOICE, referencia, URL, fecha de consulta y nota. Las fuentes BOE/CNMC/REE requieren también fecha de publicación. Puede cargarse un catálogo propio mediante `--rules`; en modo real no basta con escribir `verified=true`: el cargador comprueba campos, aplicabilidad y fuentes.
 
-Los tipos de impuesto indirecto se identifican por territorio: IVA para Península/Baleares, IGIC para Canarias e IPSI para Ceuta/Melilla. No hay reglas verificadas cargadas para ninguno; el catálogo de ejemplo solo cubre PENINSULA/2.0TD. Los precios de energía permanecen horarios según ESIOS; P1/P2/P3 se usan para potencia, no para asignar horas de energía.
+Los tipos de impuesto indirecto se identifican por territorio: IVA para Península/Baleares, IGIC para Canarias e IPSI para Ceuta y Melilla. No hay reglas verificadas cargadas. Las reglas no verificadas de ejemplo tienen entradas separadas para Ceuta y Melilla; la categoría heredada `CEUTA_MELILLA` se conserva solo para compatibilidad. Los precios de energía permanecen horarios según ESIOS; P1/P2/P3 se usan para potencia, no para asignar horas de energía.
+
+La respuesta del indicador PVPC de la API oficial ESIOS confirmó estos geoIds el 2026-12-20: `8741` Península, `8742` Canarias, `8743` Baleares, `8744` Ceuta y `8745` Melilla. Esta verificación cubre la correspondencia geoId/zona, no las tarifas ni la fiscalidad de las reglas ilustrativas.
 
 Si un periodo cruza un cambio de vigencia, se rechaza con un error explícito; no se mezclan reglas ni se prorratean silenciosamente. El cálculo de cruces por subperiodos requiere datos normativos completos para cada tramo y queda pendiente.
 
-Fuentes oficiales consultadas como marco legal (no utilizadas para inferir importes): [Ley 37/1992 del IVA, texto consolidado](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740), [Ley 38/1992 de Impuestos Especiales, texto consolidado](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28741) y [documentación de la API ESIOS](https://api.esios.ree.es/). La documentación ESIOS consultada no valida por sí sola el indicador/geo concreto que necesita una factura.
+Fuentes oficiales identificadas para 2026:
 
-**Datos oficiales pendientes para abrir el modo real:** resolución CNMC anual de peajes 2.0TD P1/P2 (y P3 si aplica); orden BOE/MITECO de cargos eléctricos de la misma vigencia; tipos y condiciones fiscales aplicables por territorio y fecha, incluido el mínimo IEE y sus supuestos; precio de alquiler del tipo concreto de contador o dato del contrato; correspondencia oficial de indicador ESIOS y geo_id con la zona; fuentes y tratamiento tributario por concepto. También hacen falta potencia contratada y condiciones contractuales del usuario.
+- La [Resolución CNMC de peajes 2026](https://www.boe.es/buscar/doc.php?id=BOE-A-2025-26348), anexo I, publica para 2.0TD los términos de potencia P1/P2: 23,324952 y 0,443770 €/kW año.
+- La [Orden TED/1524/2025 de cargos](https://www.boe.es/buscar/doc.php?id=BOE-A-2025-26705), segmento 1, publica P1/P2: 4,379461 y 0,281653 €/kW año.
+- La [Ley 37/1992 del IVA](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740), la [Ley 38/1992 de Impuestos Especiales](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28741) y la [información de tipos del IEE de la AEAT](https://sede.agenciatributaria.gob.es/Sede/impuestos-especiales-medioambientales/impuesto-especial-sobre-electricidad/liquidacion-pago-impuesto/tipo-impositivo.html) documentan el marco fiscal. El [RDL 7/2026](https://www.boe.es/buscar/doc.php?id=BOE-A-2026-6544) y el [RDL 18/2026](https://www.boe.es/buscar/doc.php?id=BOE-A-2026-14112) introducen medidas temporales; el tipo aplicable debe seleccionarse según fecha y condiciones legales.
+- La [documentación oficial de la API ESIOS](https://api.esios.ree.es/) documenta los filtros `geo_ids`. Los cinco geoIds anteriores se confirmaron en una respuesta del [indicador 1001](https://api.esios.ree.es/indicators/1001) consultada el 2026-12-20.
+
+Estas fuentes **no completan una regla utilizable**: los valores de peajes/cargos son componentes regulados, no justifican por sí solos el precio diario completo que espera `power.p1/p2`; además, quedan por verificar la fiscalidad por territorio y fecha (incluidos IGIC/IPSI y el mínimo IEE), el alquiler para el equipo concreto y el tratamiento tributario por concepto. Aunque la correspondencia geoId/zona ya se comprobó con ESIOS, debe registrarse como fuente estructurada para cada regla verificada. La regla de ejemplo de Península tampoco está verificada y no debe copiarse a otras zonas. El catálogo real sigue vacío y el modo real bloqueado hasta aportar evidencia para todos los campos.
 
 ## CSV de consumos
 

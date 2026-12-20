@@ -31,6 +31,27 @@ public class RuleCatalogTest {
         if (!rule.version().equals("legacy-illustrative-2026-v1") || rule.verified()) {
             throw new AssertionError("el preset heredado debe identificarse como no verificado");
         }
+        if (!catalog.availableTerritories(LocalDate.of(2026, 8, 1), "2.0TD")
+                .equals(List.of("PENINSULA", "CANARY_ISLANDS", "BALEARES", "CEUTA", "MELILLA"))) {
+            throw new AssertionError("el catálogo de ejemplo debe exponer las zonas ESIOS");
+        }
+        RegulatoryRule canaryRule = catalog.select(
+                LocalDate.of(2026, 8, 1), "CANARY_ISLANDS", "2.0TD");
+        RegulatoryRule balearesRule = catalog.select(
+                LocalDate.of(2026, 8, 1), "BALEARES", "2.0TD");
+        RegulatoryRule ceutaRule = catalog.select(
+                LocalDate.of(2026, 8, 1), "CEUTA", "2.0TD");
+        RegulatoryRule melillaRule = catalog.select(
+                LocalDate.of(2026, 8, 1), "MELILLA", "2.0TD");
+        if (canaryRule.verified() || canaryRule.esiosGeoId() != 8742
+                || !canaryRule.indirectTaxName().equals("IGIC")
+                || balearesRule.verified() || balearesRule.esiosGeoId() != 8743
+                || ceutaRule.verified() || ceutaRule.esiosGeoId() != 8744
+                || melillaRule.verified() || melillaRule.esiosGeoId() != 8745
+                || !ceutaRule.indirectTaxName().equals("IPSI")
+                || !melillaRule.indirectTaxName().equals("IPSI")) {
+            throw new AssertionError("las zonas deben usar el geoId ESIOS confirmado y seguir no verificadas");
+        }
         if (rule.esiosIndicatorId() != 1001 || rule.esiosGeoId() != 8741
                 || !rule.powerRatesPerKwDay().containsKey(PowerPeriod.P1)
                 || !rule.powerRatesPerKwDay().containsKey(PowerPeriod.P2)
@@ -55,6 +76,7 @@ public class RuleCatalogTest {
         testVersionBoundary();
         testOverlappingRulesRejected();
         testVerifiedRuleRequiresStructuredSources();
+        testVerifiedRuleRequiresPositiveGeoId();
         testCompleteStructuredRuleCanBeVerified();
         testTerritoryTaxNames();
         System.out.println("RuleCatalogTest: OK");
@@ -180,9 +202,32 @@ public class RuleCatalogTest {
         }
     }
 
+    private static void testVerifiedRuleRequiresPositiveGeoId() throws IOException {
+        Path config = Files.createTempFile("pvpc-verified-geo-", ".properties");
+        try {
+            String rule = syntheticRule("rule.1", "verified-without-geo")
+                    .replace("rule.1.esiosGeoId=8741", "rule.1.esiosGeoId=0")
+                    .replace("rule.1.verified=false", "rule.1.verified=true");
+            Files.writeString(config, "rule.count=1\n" + rule + syntheticSources(),
+                    StandardCharsets.UTF_8);
+            try {
+                RuleCatalog.load(config);
+                throw new AssertionError("una regla verificada no puede usar geoId pendiente");
+            } catch (RuleConfigurationException expected) {
+                if (!expected.getMessage().contains("geoId pendiente")) {
+                    throw expected;
+                }
+            }
+        } finally {
+            Files.deleteIfExists(config);
+        }
+    }
+
     private static void testTerritoryTaxNames() {
         if (!RegulatoryRule.indirectTaxNameForTerritory("PENINSULA").equals("IVA")
                 || !RegulatoryRule.indirectTaxNameForTerritory("CANARY_ISLANDS").equals("IGIC")
+                || !RegulatoryRule.indirectTaxNameForTerritory("CEUTA").equals("IPSI")
+                || !RegulatoryRule.indirectTaxNameForTerritory("MELILLA").equals("IPSI")
                 || !RegulatoryRule.indirectTaxNameForTerritory("CEUTA_MELILLA").equals("IPSI")
                 || !RegulatoryRule.indirectTaxNameForTerritory("UNKNOWN").isEmpty()) {
             throw new AssertionError("el impuesto indirecto debe corresponder al territorio");

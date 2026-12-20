@@ -61,6 +61,28 @@ public class MainNonInteractiveTest {
             if (audit.contains("ESIOS_API_TOKEN")) {
                 throw new AssertionError("la auditoría no debe exponer el token");
             }
+            String[] canaryEstimate = {
+                    "--mode", "estimate",
+                    "--territory", "CANARY_ISLANDS",
+                    "--file", csv.toString(),
+                    "--start-date", "2026-08-10",
+                    "--end-date", "2026-08-10",
+                    "--power-p1", "3.45",
+                    "--power-p2", "3.45",
+                    "--confirm-unverified-rules"
+            };
+            ByteArrayOutputStream canaryOutput = new ByteArrayOutputStream();
+            try {
+                System.setOut(new PrintStream(canaryOutput, true, StandardCharsets.UTF_8));
+                MainTestHarness.runNonInteractive(canaryEstimate,
+                        (start, end) -> Map.of(start, new BigDecimal("0.20")));
+            } finally {
+                System.setOut(originalOut);
+            }
+            if (!canaryOutput.toString(StandardCharsets.UTF_8).contains("geo_id 8742")
+                    || !canaryOutput.toString(StandardCharsets.UTF_8).contains("Canarias")) {
+                throw new AssertionError("la estimación debe usar el geoId ESIOS de Canarias");
+            }
             String[] unconfirmedMinimum = {
                     "--mode", "estimate",
                     "--file", csv.toString(),

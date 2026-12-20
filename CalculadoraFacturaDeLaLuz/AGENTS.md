@@ -21,13 +21,13 @@ Las clases fuente residen en `src/<paquete>/*.java` y el código compilado se ub
 
 ### PowerShell / Consola
 ```powershell
-# Configurar la variable de entorno para el token de ESIOS (OBLIGATORIO para Main)
+# Configurar la variable de entorno para consultar precios de ESIOS
 $env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
 
 $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
 
 # Compilar
-javac --release 17 -d out $sources
+javac -encoding UTF-8 --release 17 -d out $sources
 
 # Generar datos CSV de prueba
 java -cp out GeneradorCSV
@@ -38,6 +38,7 @@ java -cp out Main
 # Ejecutar las pruebas locales
 java -cp out test.InvoiceCalculatorTest
 java -cp out test.CsvConsumptionParserTest
+java -cp out test.CsvGeneratedFixturesTest
 java -cp out test.CsvPathResolutionTest
 java -cp out test.EsiosResponseParserTest
 java -cp out test.ConsoleFormatterTest
@@ -51,7 +52,7 @@ java -cp out test.MainNonInteractiveTest
 
 ## 3. Estado Actual y Componentes Clave
 
-1. **`Main`**: Punto de entrada interactivo y CLI. Admite periodo de facturación por fechas, 2.0TD P1/P2 por defecto y configuración avanzada; consulta ESIOS mediante `ESIOS_API_TOKEN`.
+1. **`Main`**: Punto de entrada interactivo y CLI. Admite periodo de facturación por fechas, 2.0TD P1/P2 por defecto y configuración avanzada; consulta ESIOS mediante `ESIOS_API_TOKEN`. La consola usa UTF-8 para entrada y salida, y la compilación debe declarar `-encoding UTF-8`.
 2. **Catálogos de reglas**: el catálogo verificado predeterminado está vacío hasta registrar valores y fuentes oficiales completas. Los valores heredados solo aparecen en el catálogo de ejemplos y requieren modo `estimate`.
 3. **Paquetes**:
    - **`model`**: periodos, lecturas, tramos de potencia, régimen fiscal, cargos y resultados como records Java 17.
@@ -63,12 +64,12 @@ java -cp out test.MainNonInteractiveTest
    - **`audit`**: exportación de cálculos a JSON y CSV sin token.
    - **`test`**: pruebas locales sin red para parser, cálculo y resolución de rutas.
 3. **`GeneradorCSV`**: Herramienta auxiliar para generar escenarios de prueba en CSV:
-   - `agosto_2026.csv` / `caso_mes_completo.csv`: Mes completo.
-   - `caso_mes_incompleto.csv`: Periodo parcial (ej. a partir del 5 de agosto).
-   - `caso_huecos_entre_horas.csv`: Horas omitidas en el mismo día.
-   - `caso_huecos_entre_dias.csv`: Varios días sin registros.
-   - `caso_un_registro.csv`: Registro único.
-   - `consumo-ejemplo-enero-2026.csv`: Ejemplo con separador coma.
+   - Éxito: mes completo/parcial, huecos horarios/diarios, registro único, formatos CSV mixtos, encabezado invertido y días DST de 23/25 horas.
+   - Error: archivos vacíos/sin registros, cabecera o filas inválidas, fecha/zona inválida, granularidad no horaria, consumo inválido/negativo, fecha fuera de periodo y lecturas duplicadas.
+   - Los casos de error usan el prefijo `caso_error_`; no representan toda entrada CSV inválida posible.
+   - Acepta un directorio de salida opcional; sin argumento escribe en el directorio actual.
+   - `test.CsvGeneratedFixturesTest` verifica cada fixture contra `CsvConsumptionParser` sin requerir red ni token.
+   - `consumo-ejemplo-enero-2026.csv` es un ejemplo existente con separador coma.
 
 ## 3.1 Comportamiento del cálculo
 
@@ -90,6 +91,10 @@ java -cp out test.MainNonInteractiveTest
 - El modo 2.0TD de consola define dos tramos de potencia P1/P2; no asigna horas de energía a dichos tramos, pues la energía se calcula con el precio horario PVPC recibido.
 - `RuleCatalog` carga por defecto `verified-pvpc-rules.properties`; los ejemplos se cargan explícitamente con `loadExamples()`. Cada regla real debe tener fuentes estructuradas por campo y taxonomía fiscal/aplicabilidad del mínimo IEE.
 - La aplicación admite `--mode real|estimate`; real es el modo predeterminado y rechaza reglas no verificadas, fuentes incompletas, datos ambiguos y sobrescrituras regulatorias. Sin reglas verificadas configuradas, real queda bloqueado.
+- En modo interactivo, si el catálogo real está vacío, `Main` ofrece explícitamente continuar en modo `estimate`; para ello exige aceptar la estimación y después confirmar las reglas no verificadas. Nunca cambia de modo sin consentimiento.
+- El menú interactivo de territorio se deriva de las reglas disponibles para la fecha y tarifa seleccionadas. No mostrar opciones sin regla ni sustituir automáticamente el territorio elegido.
+- En modo no interactivo, `--mode real` (también el predeterminado) falla explícitamente si no encuentra una regla verificada. No se convierte silenciosamente a `estimate`.
+- Si la entrada interactiva llega a EOF antes de completar la configuración, `Main` informa que falta entrada en vez de terminar con `NoSuchElementException`.
 - Los periodos que atraviesan una frontera de vigencia se rechazan explícitamente; no se mezclan reglas ni se prorratea con información ausente.
 - El mínimo IEE se deja vacío y no se aplica salvo que el usuario o una regla verificada lo configure para el suministro y vigencia aplicables.
 - Un mínimo IEE manual requiere confirmar `--confirm-iee-minimum-applicability`; registrar si se confirmó y advertir en consola cuando no exista confirmación.
@@ -182,5 +187,5 @@ Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módu
 1. **Cambios Incrementales**: Realizar modificaciones modulares comprobando la compilación mediante el comando de PowerShell descrito anteriormente tras cada cambio relevante.
 2. **Preservar Valores de Ejemplo**: Los valores históricos (0,078 €/kW/día, contador 0,027 €/día, IEE 5,1127 %, IVA 21 %) solo pueden mantenerse identificados como ilustrativos hasta verificarlos con fuentes oficiales. No etiquetarlos como tarifa vigente; reemplazar o versionar las reglas con publicaciones BOE/CNMC/REE antes de una estimación normativa.
 3. **No romper la compatibilidad de lectura**: Conservar el soporte flexible para delimitadores en el CSV.
-4. **Tratamiento Explicito de Excepciones**: Al añadir o modificar métodos, asegurar que cada ruta de error potencial tenga su correspondiente bloque `try-catch` especializado.
-5. **Validación Automática**: Ejecutar `GeneradorCSV`, las tres pruebas locales y `Main` con casos de prueba tras cualquier refactorización del cálculo.
+4. **Tratamiento Explícito de Excepciones**: Al añadir o modificar métodos, asegurar que cada ruta de error potencial tenga su correspondiente bloque `try-catch` especializado.
+5. **Validación Automática**: Compilar con `javac -encoding UTF-8 --release 17 -d out $sources` y ejecutar las diez pruebas listadas en la sección de comandos. Las pruebas deben usar el servicio ESIOS inyectado o simulado; no requieren token ni llamadas de red. `CsvGeneratedFixturesTest` genera sus propios casos en un directorio temporal. Ejecuta `GeneradorCSV` solo cuando necesites generar fixtures accesibles para probar manualmente. No ejecutes una consulta real a ESIOS como parte de las pruebas automáticas.

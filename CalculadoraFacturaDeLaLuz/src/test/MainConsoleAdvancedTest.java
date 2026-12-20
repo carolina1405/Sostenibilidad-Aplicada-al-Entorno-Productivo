@@ -1,5 +1,7 @@
 package test;
 
+import parser.CsvValidationException;
+
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -61,6 +63,27 @@ public class MainConsoleAdvancedTest {
             String simpleReport = runConsole(simpleInput);
             assertContains(simpleReport, "Término de potencia P1 (0,078 €/kW/día)");
             assertContains(simpleReport, "Impuesto eléctrico (5,1127%)");
+            assertContains(simpleReport, "1) Península");
+            assertContains(simpleReport, "2) Canarias");
+            assertContains(simpleReport, "3) Baleares");
+            assertContains(simpleReport, "4) Ceuta");
+            assertContains(simpleReport, "5) Melilla");
+            String canaryInput = String.join("\n",
+                    "2", "2026", "8", "2", "s", "1", "1", csv.toString(),
+                    "3.45", "3.45", "", "", "", "", "", "", "");
+            String canaryReport = runConsole(canaryInput);
+            assertContains(canaryReport, "geo_id 8742");
+            assertContains(canaryReport, "IGIC");
+            String realModeFallbackInput = "1\ns\n" + simpleInput.substring(simpleInput.indexOf('\n') + 1);
+            String estimateReport = runConsole(realModeFallbackInput);
+            assertContains(estimateReport, "El catálogo real no contiene reglas verificadas");
+            assertContains(estimateReport, "ESTIMACIÓN PVPC - NO VERIFICADA");
+            try {
+                runConsole("");
+                throw new AssertionError("la consola debe informar cuando no hay más entrada");
+            } catch (CsvValidationException expected) {
+                assertContains(expected.getMessage(), "la entrada finalizó");
+            }
             System.out.println("MainConsoleAdvancedTest: OK");
         } finally {
             Files.deleteIfExists(csv);

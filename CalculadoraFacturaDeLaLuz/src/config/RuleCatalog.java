@@ -19,6 +19,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.stream.Collectors;
 
 public final class RuleCatalog {
     public static final Path DEFAULT_PATH =
@@ -155,7 +156,7 @@ public final class RuleCatalog {
                     decimal(properties, prefix + "vatPercent"),
                     decimal(properties, prefix + "meterRentalPerDay"),
                     positiveInt(properties, prefix + "esiosIndicatorId"),
-                    positiveInt(properties, prefix + "esiosGeoId"),
+                    geoId(properties, prefix + "esiosGeoId", verified),
                     required(properties, prefix + "zoneName"),
                     taxName,
                     applicability,
@@ -175,6 +176,19 @@ public final class RuleCatalog {
             rules.add(rule);
         }
         return new RuleCatalog(rules);
+    }
+
+    public boolean isEmpty() {
+        return rules.isEmpty();
+    }
+
+    public List<String> availableTerritories(LocalDate date, String tariff) {
+        return rules.stream()
+                .filter(rule -> rule.tariff().equalsIgnoreCase(tariff))
+                .filter(rule -> rule.covers(date))
+                .map(RegulatoryRule::territory)
+                .distinct()
+                .toList();
     }
 
     private static List<RuleSource> readStructuredSources(Properties properties, String prefix) {
@@ -257,13 +271,21 @@ public final class RuleCatalog {
                 .filter(rule -> rule.tariff().equalsIgnoreCase(tariff))
                 .filter(rule -> rule.covers(date))
                 .toList();
-        if (matches.size() != 1) {
-            throw new RuleConfigurationException(matches.isEmpty()
-                    ? (rules.isEmpty()
-                    ? "no hay reglas verificadas en el catálogo; el modo real queda bloqueado "
-                    + "hasta aportar reglas completas con fuentes oficiales."
-                    : "no hay reglas para " + tariff + " en " + territory + " el " + date + ".")
-                    : "hay reglas solapadas para " + tariff + " en " + territory + " el " + date + ".");
+        if (matches.isEmpty()) {
+            if (rules.isEmpty()) {
+                throw new RuleConfigurationException("no hay reglas verificadas en el catálogo; "
+                        + "el modo real queda bloqueado hasta aportar reglas completas con fuentes oficiales.");
+            }
+            String territories = availableTerritories(date, tariff).stream()
+                    .collect(Collectors.joining(", "));
+            String detail = territories.isEmpty() ? ""
+                    : " Territorios con reglas: " + territories + ".";
+            throw new RuleConfigurationException("no hay reglas para " + tariff + " en "
+                    + territory + " el " + date + "." + detail);
+        }
+        if (matches.size() > 1) {
+            throw new RuleConfigurationException("hay reglas solapadas para "
+                    + tariff + " en " + territory + " el " + date + ".");
         }
         return matches.get(0);
     }
@@ -309,6 +331,20 @@ public final class RuleCatalog {
             return value;
         } catch (NumberFormatException e) {
             throw new RuleConfigurationException(key + " debe ser un entero positivo.", e);
+        }
+    }
+
+    private static int geoId(Properties properties, String key, boolean verified) {
+        try {
+            int value = Integer.parseInt(required(properties, key));
+            if (value < 0 || (value == 0 && verified)) {
+                throw new RuleConfigurationException(key
+                        + " debe ser positivo; solo una regla no verificada puede usar 0 "
+                        + "como marcador de geoId pendiente.");
+            }
+            return value;
+        } catch (NumberFormatException e) {
+            throw new RuleConfigurationException(key + " debe ser un entero no negativo.", e);
         }
     }
 }

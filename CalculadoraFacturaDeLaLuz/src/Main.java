@@ -31,6 +31,7 @@ import java.io.FileDescriptor;
 import java.io.FileOutputStream;
 import java.io.PrintStream;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -46,6 +47,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.Scanner;
 
 public class Main {
@@ -53,6 +55,16 @@ public class Main {
     private static final String DEFAULT_TERRITORY = "PENINSULA";
     private static final String DEFAULT_TARIFF = "2.0TD";
     private static final int INPUT_FIELD_WIDTH = 78;
+    private static final Set<String> CLI_FLAGS = Set.of(
+            "confirm-unverified-rules",
+            "confirm-iee-minimum-applicability");
+    private static final Set<String> CLI_OPTIONS = Set.of(
+            "mode", "file", "rules", "year", "month", "start-date", "end-date",
+            "period-mode", "territory", "tariff", "power-p1", "power-p2", "power-p3",
+            "rate-p1", "rate-p2", "rate-p3", "power-single", "rate-single", "iee", "vat",
+            "meter", "iee-minimum-eur-mwh", "coverage", "rounding", "esios-indicator-id",
+            "esios-geo-id", "esios-zone", "audit-json", "audit-csv",
+            "confirm-unverified-rules", "confirm-iee-minimum-applicability");
 
     public static void main(String[] args) {
         configureUtf8Console();
@@ -65,7 +77,7 @@ public class Main {
 
                 runNonInteractive(args, new EsiosPriceClient());
             } else {
-                try (Scanner scanner = new Scanner(System.in)) {
+                try (Scanner scanner = new Scanner(System.in, StandardCharsets.UTF_8)) {
                     runCalculator(scanner, new EsiosPriceClient());
                 }
             }
@@ -89,9 +101,9 @@ public class Main {
 
     private static void configureUtf8Console() {
         System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out),
-                true, java.nio.charset.StandardCharsets.UTF_8));
+                true, StandardCharsets.UTF_8));
         System.setErr(new PrintStream(new FileOutputStream(FileDescriptor.err),
-                true, java.nio.charset.StandardCharsets.UTF_8));
+                true, StandardCharsets.UTF_8));
     }
 
     static void runCalculator(Scanner scanner, EsiosPriceService priceService) throws IOException {
@@ -101,8 +113,24 @@ public class Main {
         System.out.println("2) Estimación: permite reglas de ejemplo no verificadas");
         String calculationMode = readInteger(scanner, "Selecciona 1 o 2: ", 1, 2) == 1
                 ? "real" : "estimate";
-        RuleCatalog catalog = calculationMode.equals("real")
-                ? RuleCatalog.loadDefault() : RuleCatalog.loadExamples();
+        RuleCatalog catalog;
+        if (calculationMode.equals("real")) {
+            catalog = RuleCatalog.loadDefault();
+            if (catalog.isEmpty()) {
+                System.out.println("El catálogo real no contiene reglas verificadas para calcular.");
+                if (readYesNo(scanner,
+                        "¿Continuar como estimación con reglas no verificadas? (s/n): ", false)) {
+                    calculationMode = "estimate";
+                    catalog = RuleCatalog.loadExamples();
+                } else {
+                    printInputSectionEnd();
+                    throw new RuleConfigurationException(
+                            "cálculo real bloqueado: no hay reglas verificadas disponibles.");
+                }
+            }
+        } else {
+            catalog = RuleCatalog.loadExamples();
+        }
         printInputSectionEnd();
 
         printInputSection("PERIODO Y DATOS DEL CSV");
@@ -110,7 +138,7 @@ public class Main {
         int monthNumber = readInteger(scanner, "Mes (1-12): ", 1, 12);
         YearMonth month = YearMonth.of(year, monthNumber);
         System.out.println("Mes del CSV y de las reglas: " + month);
-        String territory = readTerritory(scanner);
+        String territory = readTerritory(scanner, catalog, month.atDay(1), DEFAULT_TARIFF);
         RegulatoryRule rule = catalog.select(month.atDay(1), territory, DEFAULT_TARIFF);
         if (!rule.covers(month.atEndOfMonth())) {
             throw new RuleConfigurationException("el mes seleccionado atraviesa un cambio de vigencia "
@@ -120,6 +148,17 @@ public class Main {
             requireRealReady(rule);
         } else {
             confirmRule(scanner, rule);
+        }
+        int esiosGeoId = rule.esiosGeoId();
+        String esiosZoneName = rule.zoneName();
+        if (esiosGeoId == 0) {
+            printInputSection("ZONA DE PRECIOS ESIOS");
+            System.out.println("La regla ilustrativa no inventa el geoId de la zona.");
+            esiosGeoId = readInteger(scanner, "GeoId ESIOS de " + territoryLabel(territory) + ": ",
+                    1, Integer.MAX_VALUE);
+            esiosZoneName = territoryLabel(territory) + " (geoId " + esiosGeoId
+                    + ", introducido por el usuario)";
+            printInputSectionEnd();
         }
 
         System.out.println("Periodo a calcular: 1) fechas cubiertas por el CSV  2) mes completo");
@@ -238,6 +277,8 @@ public class Main {
         inputs.put("electricityTaxSubjectToVat", Boolean.toString(electricityTaxSubjectToVat));
         inputs.put("minimumIeeEligibilityConfirmed",
                 Boolean.toString(minimumIeeEligibilityConfirmed));
+        inputs.put("esiosGeoId", Integer.toString(esiosGeoId));
+        inputs.put("esiosZoneName", esiosZoneName);
         inputs.put("coveragePolicy", coveragePolicy.name());
         inputs.put("roundingPolicy", roundingPolicy.name());
         for (int i = 0; i < additionalCharges.size(); i++) {
@@ -247,7 +288,7 @@ public class Main {
                 readings, powerTariff, electricityTaxPercent, meterRentalPerDay, vatPercent,
                 minimumIee, energyTreatment, powerTreatment, meterTreatment,
                 electricityTaxSubjectToVat, additionalCharges, coveragePolicy, roundingPolicy, inputs,
-                calculationMode);
+                calculationMode, rule.esiosIndicatorId(), esiosGeoId, esiosZoneName);
         new ConsoleFormatter().printResults(result);
         writeOptionalAudits(scanner, result);
     }
@@ -354,8 +395,15 @@ public class Main {
             default -> throw new CsvValidationException("--rounding debe ser rounded o unrounded.");
         };
         int indicatorId = cliPositiveInt(options, "esios-indicator-id", rule.esiosIndicatorId());
+        if (rule.esiosGeoId() == 0 && !options.containsKey("esios-geo-id")) {
+            throw new RuleConfigurationException("la regla ilustrativa no tiene un geoId ESIOS "
+                    + "verificado; indica --esios-geo-id con la zona correspondiente.");
+        }
         int geoId = cliPositiveInt(options, "esios-geo-id", rule.esiosGeoId());
-        String zoneName = options.getOrDefault("esios-zone", rule.zoneName());
+        String defaultZoneName = rule.esiosGeoId() == 0
+                ? territoryLabel(territory) + " (geoId " + geoId + ", introducido por el usuario)"
+                : rule.zoneName();
+        String zoneName = options.getOrDefault("esios-zone", defaultZoneName);
         if (calculationMode.equals("real")
                 && (!powerRatesMatch(powerTariff, rule)
                 || iee.compareTo(rule.electricityTaxPercent()) != 0
@@ -374,6 +422,8 @@ public class Main {
         inputs.put("indirectTaxName", rule.indirectTaxName());
         inputs.put("minimumIeeApplicability", rule.minimumTaxApplicability().name());
         inputs.put("minimumIeeCondition", rule.minimumTaxCondition());
+        inputs.put("esiosGeoId", Integer.toString(geoId));
+        inputs.put("esiosZoneName", zoneName);
         inputs.put("periodMode", periodMode);
         inputs.put("coveragePolicy", coverage.name());
         inputs.put("roundingPolicy", rounding.name());
@@ -560,12 +610,33 @@ public class Main {
         });
     }
 
-    private static String readTerritory(Scanner scanner) {
-        System.out.println("Territorio: 1) Península  2) Canarias  3) Ceuta/Melilla");
-        return switch (readInteger(scanner, "Selecciona 1, 2 o 3: ", 1, 3)) {
-            case 1 -> "PENINSULA";
-            case 2 -> "CANARY_ISLANDS";
-            default -> "CEUTA_MELILLA";
+    private static String readTerritory(Scanner scanner, RuleCatalog catalog,
+                                        LocalDate date, String tariff) {
+        List<String> availableTerritories = catalog.availableTerritories(date, tariff);
+        if (availableTerritories.isEmpty()) {
+            throw new RuleConfigurationException("no hay reglas para " + tariff + " el " + date
+                    + " en el modo seleccionado.");
+        }
+        System.out.println("Territorios con reglas disponibles para " + tariff + " en " + date + ":");
+        for (int index = 0; index < availableTerritories.size(); index++) {
+            System.out.println((index + 1) + ") " + territoryLabel(availableTerritories.get(index)));
+        }
+        String prompt = availableTerritories.size() == 1
+                ? "Selecciona 1: "
+                : "Selecciona una opción (1-" + availableTerritories.size() + "): ";
+        int selection = readInteger(scanner, prompt, 1, availableTerritories.size());
+        return availableTerritories.get(selection - 1);
+    }
+
+    private static String territoryLabel(String territory) {
+        return switch (territory.toUpperCase(Locale.ROOT)) {
+            case "PENINSULA" -> "Península";
+            case "BALEARES" -> "Baleares";
+            case "CANARY_ISLANDS" -> "Canarias";
+            case "CEUTA" -> "Ceuta";
+            case "MELILLA" -> "Melilla";
+            case "CEUTA_MELILLA" -> "Ceuta/Melilla";
+            default -> territory;
         };
     }
 
@@ -620,8 +691,6 @@ public class Main {
 
     private static Map<String, String> parseOptions(String[] args) {
         Map<String, String> options = new LinkedHashMap<>();
-        List<String> flags = List.of(
-                "confirm-unverified-rules", "confirm-iee-minimum-applicability");
         for (int i = 0; i < args.length; i++) {
             if (!args[i].startsWith("--")) {
                 throw new CsvValidationException("argumento no reconocido: " + args[i]);
@@ -630,7 +699,7 @@ public class Main {
             if (options.containsKey(name)) {
                 throw new CsvValidationException("opción repetida: --" + name);
             }
-            if (flags.contains(name)) {
+            if (CLI_FLAGS.contains(name)) {
                 options.put(name, "true");
             } else {
                 if (i + 1 >= args.length || args[i + 1].startsWith("--")) {
@@ -639,15 +708,8 @@ public class Main {
                 options.put(name, args[++i]);
             }
         }
-        List<String> allowed = List.of("mode", "file", "rules", "year", "month", "start-date", "end-date",
-                "period-mode", "territory", "tariff", "power-p1", "power-p2", "power-p3",
-                "rate-p1", "rate-p2", "rate-p3", "power-single", "rate-single", "iee", "vat",
-                "meter", "iee-minimum-eur-mwh", "coverage", "rounding", "esios-indicator-id",
-                "esios-geo-id", "esios-zone", "audit-json", "audit-csv", "confirm-unverified-rules");
-        allowed = new ArrayList<>(allowed);
-        allowed.add("confirm-iee-minimum-applicability");
         for (String name : options.keySet()) {
-            if (!allowed.contains(name)) {
+            if (!CLI_OPTIONS.contains(name)) {
                 throw new CsvValidationException("opción no reconocida: --" + name);
             }
         }
@@ -767,8 +829,7 @@ public class Main {
         while (readYesNo(scanner, "¿Añadir un cargo o descuento adicional? (s/n, por defecto n): ", false)) {
             String description;
             do {
-                printPrompt("Descripción del cargo: ");
-                description = scanner.nextLine().trim();
+                description = readInputLine(scanner, "Descripción del cargo: ").trim();
                 if (description.isEmpty()) {
                     System.out.println("La descripción no puede estar vacía.");
                 }
@@ -784,8 +845,7 @@ public class Main {
 
     private static boolean readYesNo(Scanner scanner, String prompt, boolean defaultValue) {
         while (true) {
-            printPrompt(prompt);
-            String input = scanner.nextLine().trim().toLowerCase(Locale.ROOT);
+            String input = readInputLine(scanner, prompt).trim().toLowerCase(Locale.ROOT);
             if (input.isEmpty()) {
                 return defaultValue;
             }
@@ -801,8 +861,7 @@ public class Main {
 
     private static BigDecimal readSignedNumber(Scanner scanner, String prompt) {
         while (true) {
-            printPrompt(prompt);
-            String input = scanner.nextLine().trim().replace(',', '.');
+            String input = readInputLine(scanner, prompt).trim().replace(',', '.');
             try {
                 return new BigDecimal(input);
             } catch (NumberFormatException ignored) {
@@ -812,8 +871,7 @@ public class Main {
     }
 
     private static Path readFilePath(Scanner scanner) {
-        printPrompt("Ruta del CSV de consumos horarios: ");
-        String input = scanner.nextLine().trim();
+        String input = readInputLine(scanner, "Ruta del CSV de consumos horarios: ").trim();
         if (input.isEmpty()) {
             throw new CsvValidationException("debes indicar la ruta del CSV de consumos.");
         }
@@ -826,9 +884,8 @@ public class Main {
 
     private static int readInteger(Scanner scanner, String prompt, int minimum, int maximum) {
         while (true) {
-            printPrompt(prompt);
             try {
-                int value = Integer.parseInt(scanner.nextLine().trim());
+                int value = Integer.parseInt(readInputLine(scanner, prompt).trim());
                 if (value >= minimum && value <= maximum) {
                     return value;
                 }
@@ -846,8 +903,7 @@ public class Main {
     private static BigDecimal readNonNegativeNumber(Scanner scanner, String prompt,
                                                      BigDecimal defaultValue) {
         while (true) {
-            printPrompt(prompt);
-            String input = scanner.nextLine().trim().replace(',', '.');
+            String input = readInputLine(scanner, prompt).trim().replace(',', '.');
             if (input.isEmpty() && defaultValue != null) {
                 return defaultValue;
             }
@@ -861,6 +917,15 @@ public class Main {
             }
             System.out.println("Introduce un número igual o mayor que cero.");
         }
+    }
+
+    private static String readInputLine(Scanner scanner, String prompt) {
+        printPrompt(prompt);
+        if (!scanner.hasNextLine()) {
+            throw new CsvValidationException(
+                    "la entrada finalizó antes de completar la configuración.");
+        }
+        return scanner.nextLine();
     }
 
     private static void printPrompt(String prompt) {
