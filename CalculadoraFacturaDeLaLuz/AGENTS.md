@@ -41,15 +41,17 @@ java -cp out test.CsvConsumptionParserTest
 java -cp out test.CsvPathResolutionTest
 java -cp out test.EsiosResponseParserTest
 java -cp out test.ConsoleFormatterTest
+java -cp out test.AdvancedInvoiceCalculatorTest
+java -cp out MainConsoleAdvancedTest
 ```
 
 ---
 
 ## 3. Estado Actual y Componentes Clave
 
-1. **`Main`**: Punto de entrada. Solicita por consola el año/mes, ruta del CSV, potencia y costes asociados, consulta ESIOS mediante `ESIOS_API_TOKEN` y genera el desglose.
+1. **`Main`**: Punto de entrada. Solicita año/mes, periodo observado o mes completo, configuración simple o avanzada, ruta CSV y parámetros de cálculo; consulta ESIOS mediante `ESIOS_API_TOKEN`.
 2. **Paquetes**:
-   - **`model`**: `ConsumptionRecord`, `HourlyRecord` e `InvoiceSummary`, como records Java 17.
+   - **`model`**: periodos, lecturas, tramos de potencia, régimen fiscal, cargos y resultados como records Java 17.
    - **`parser`**: `CsvConsumptionParser`, con lectura, validación y resolución de rutas CSV.
    - **`client`**: `EsiosPriceClient` e `EsiosPriceService`, con acceso HTTP y caché de respuestas.
    - **`service`**: `InvoiceCalculator`, motor numérico de la factura.
@@ -68,13 +70,18 @@ java -cp out test.ConsoleFormatterTest
 - Los registros deben pertenecer al año y mes indicados por consola.
 - El término de energía suma, solo para las filas presentes, `consumo × precio PVPC`.
 - Los huecos horarios o diarios no se rellenan con consumo cero.
-- El término de potencia y el alquiler cubren los días de calendario desde la primera hasta la última fecha presente en el CSV, ambas inclusive.
-- El impuesto eléctrico se aplica sobre energía más potencia.
-- El IVA se aplica sobre energía, potencia, impuesto eléctrico y alquiler.
-- Los importes se calculan con `BigDecimal` y se redondean a céntimos con `RoundingMode.HALF_UP`.
+- `BillingPeriod` es independiente de las fechas observadas: admite periodo observado o mes natural.
+- Potencia y alquiler usan los días del periodo facturado, aunque falten lecturas en días intermedios.
+- Las bases del impuesto eléctrico y del IVA dependen de `TaxTreatment` y `TaxRegime`; el régimen simple mantiene energía y potencia en ambas bases, contador en IVA y el impuesto eléctrico en la base del IVA.
+- `InvoiceRequest` configura tarifa de potencia por `SINGLE`, `P1`, `P2` o `P3`, régimen fiscal, cargos adicionales, cobertura y redondeo.
+- Un mínimo de impuesto por MWh configurado se aplica a todo el consumo de la solicitud; dejarlo vacío si no corresponde al suministro.
+- `InvoiceResult` informa de cobertura observada frente a horas esperadas y advertencias.
+- Los importes se calculan con `BigDecimal`; líneas a céntimos con `RoundingMode.HALF_UP`. Las bases fiscales pueden operar sobre importes redondeados o no redondeados según `RoundingPolicy`.
 - Los registros se ordenan por instante y una lista vacía debe rechazarse antes de acceder al primer registro.
 - El motor debe validar consumos, parámetros y fechas al margen de las validaciones de la consola.
-- Los días naturales entre la primera y última fecha registrada, inclusive, cuentan para costes diarios incluso si hay días sin filas; los huecos no se imputan como consumo.
+- Los periodos naturales se cuentan con `Europe/Madrid`; cobertura horaria debe respetar días de 23 o 25 horas en cambios DST.
+- Cobertura incompleta se advierte o se rechaza según `CoveragePolicy`; no se extrapola consumo.
+- El cálculo simple anterior se conserva como adaptador compatible.
 - Se acepta el BOM UTF-8 al comienzo del CSV.
 - ESIOS consulta el periodo en tramos de siete días y reutiliza una instancia de `HttpClient`.
 - La respuesta JSON de ESIOS se interpreta estructuralmente, no con expresiones regulares.

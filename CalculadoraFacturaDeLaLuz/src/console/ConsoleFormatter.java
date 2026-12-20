@@ -1,7 +1,10 @@
 package console;
 
 import model.HourlyRecord;
+import model.InvoiceLineItem;
+import model.InvoiceResult;
 import model.InvoiceSummary;
+import model.RoundingPolicy;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -18,6 +21,66 @@ public final class ConsoleFormatter {
     private static final DateTimeFormatter HOUR_FORMAT =
             DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm xxx", Locale.forLanguageTag("es-ES"));
     private static final int LINE_WIDTH = 78;
+
+    public void printResults(InvoiceResult result) {
+        List<HourlyRecord> records = result.hourlyRecords();
+        ZonedDateTime firstHour = records.get(0).timestamp().atZone(result.billingPeriod().zone());
+        ZonedDateTime lastHour = records.get(records.size() - 1).timestamp()
+                .atZone(result.billingPeriod().zone());
+
+        System.out.println();
+        printRule('=');
+        System.out.printf("  ESTIMACIÓN PVPC  |  MES SELECCIONADO: %s%n",
+                YearMonth.from(result.billingPeriod().startDateInclusive()));
+        printRule('=');
+        System.out.printf("  Periodo facturado : %s a %s (%d días)%n",
+                result.billingPeriod().startDateInclusive(),
+                result.billingPeriod().endDateInclusive(),
+                result.billingPeriod().billableDays());
+        System.out.println("  Rango de lecturas : " + formatHour(firstHour) + " - " + formatHour(lastHour));
+        System.out.printf("  Cobertura horaria : %d / %d horas%n",
+                result.registeredHourlyReadings(), result.expectedHourlyReadings());
+        System.out.println("  Las horas sin lectura no se imputan como consumo.");
+        for (String warning : result.warnings()) {
+            System.out.println("  AVISO: " + warning);
+        }
+
+        System.out.println();
+        System.out.println("  RESUMEN DE CONSUMO");
+        printRule('-');
+        printSummaryLine("Consumo total", format(result.totalConsumption(), 3) + " kWh");
+        printSummaryLine("Precio medio ponderado", result.weightedAverage()
+                .map(value -> format(value, 5) + " €/kWh")
+                .orElse("N/D (sin consumo)"));
+        printSummaryLine("Coste de energía", euros(result.energyCost()));
+
+        System.out.println();
+        printHourlyTable("HORAS CON PVPC MÁS CARO",
+                records, Comparator.comparing(HourlyRecord::price).reversed());
+        System.out.println();
+        printHourlyTable("HORAS CON PVPC MÁS BARATO",
+                records, Comparator.comparing(HourlyRecord::price));
+
+        System.out.println();
+        System.out.println("  DESGLOSE ESTIMADO");
+        printRule('=');
+        System.out.printf("  %-53s %18s%n", "Concepto", "Importe");
+        printRule('-');
+        for (InvoiceLineItem line : result.lines()) {
+            printBreakdownLine(line.description(), line.amount());
+        }
+        printRule('-');
+        printBreakdownLine("TOTAL A PAGAR", result.totalBill());
+        System.out.println("  Base impuesto eléctrico: " + euros(result.electricityTaxBase()));
+        System.out.println("  Base IVA: " + euros(result.vatBase()));
+        System.out.println("  Redondeo por concepto: céntimos HALF_UP; bases fiscales "
+                + (result.roundingPolicy() == RoundingPolicy.ROUNDED_TAX_BASES
+                ? "redondeadas." : "sin redondear."));
+        System.out.println("  Estimación orientativa, no es factura ni liquidación fiscal.");
+        System.out.println("  Verifique tipos y tratamiento fiscal vigentes; pueden faltar cargos,");
+        System.out.println("  descuentos, bono social u otras condiciones del contrato.");
+        printRule('=');
+    }
 
     public void printResults(YearMonth month, InvoiceSummary summary,
                              BigDecimal powerPrice, BigDecimal electricityTaxPercent,

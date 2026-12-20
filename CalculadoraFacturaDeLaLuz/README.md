@@ -54,15 +54,23 @@ java -cp out test.CsvConsumptionParserTest
 java -cp out test.CsvPathResolutionTest
 java -cp out test.EsiosResponseParserTest
 java -cp out test.ConsoleFormatterTest
+java -cp out test.AdvancedInvoiceCalculatorTest
+java -cp out MainConsoleAdvancedTest
 ```
 
 `GeneradorCSV` y las pruebas son independientes de ESIOS. `Main` requiere un token válido y conexión de red.
 
+### Opciones de consola
+
+`Main` permite elegir entre periodo observado o mes completo y entre configuración simple o avanzada. La configuración simple conserva un único periodo de potencia y los valores predeterminados. La avanzada permite activar P1/P2/P3 y configurar su potencia y precio diario; además permite configurar el mínimo IEE, la base fiscal de cada concepto, cargos o descuentos, la política ante cobertura incompleta y el redondeo de bases.
+
+El mínimo IEE introducido se aplica a todo el consumo de la solicitud. Configúralo solo si resulta aplicable al suministro y periodo facturado. La configuración avanzada de periodos no infiere calendarios horarios ni festivos: usa los tramos y precios proporcionados.
+
 ## Estructura del proyecto
 
-- `Main`: punto de entrada y flujo interactivo de consola.
+- `Main`: punto de entrada y flujo interactivo de consola; permite configuración simple o avanzada.
 - `GeneradorCSV`: genera escenarios horarios de prueba.
-- `model`: `ConsumptionRecord`, `HourlyRecord` e `InvoiceSummary`, representados mediante records Java 17.
+- `model`: periodos de facturación, lecturas, precios, tramos de potencia, cargos, régimen fiscal y resultados inmutables (records Java 17).
 - `parser`: lectura, validación y resolución de rutas CSV.
 - `client`: cliente HTTP de ESIOS, interfaz mockeable y caché de respuestas.
 - La respuesta JSON de ESIOS se parsea estructuralmente, sin expresiones regulares.
@@ -114,13 +122,17 @@ Para cada fila presente, el programa empareja el consumo con el precio horario d
 - IVA.
 - Total estimado.
 
-El término de potencia y el alquiler cubren los días de calendario desde la primera hasta la última fecha presente en el CSV, ambas inclusive. Si el CSV empieza después del día 1 o termina antes del final del mes, no se completa automáticamente el mes.
+Al ejecutar `Main`, se elige entre calcular las fechas observadas del CSV o el mes natural completo. En modo observado, los costes diarios se aplican desde la primera hasta la última fecha registrada, inclusive. En modo mes completo, los costes fijos cubren el mes entero. La cobertura se compara con las horas reales del periodo, incluyendo el cambio de hora; la cobertura incompleta se muestra como advertencia y no se extrapola consumo. El modo de cálculo estricto puede rechazar periodos incompletos.
 
-El resumen de consola diferencia el mes seleccionado del rango horario real registrado e informa los días naturales usados para los costes diarios. Los huecos no añaden consumo, pero los días intermedios entre la primera y última fecha registrada sí cuentan para esos costes fijos.
+Los huecos horarios o diarios no se rellenan con consumo cero. Los costes fijos sí incluyen los días naturales del periodo facturado, aunque no haya lecturas en todos ellos. Un precio PVPC ausente para una hora con consumo provoca un error; no se interpola.
 
-El motor también valida sus argumentos aunque se invoque sin pasar por la interfaz: rechaza consumos o parámetros nulos/negativos, listas vacías y fechas ausentes, y falla claramente si falta un precio PVPC para una hora registrada.
+El motor valida sus argumentos aunque se invoque fuera de la consola: rechaza consumos o parámetros nulos/negativos, fechas fuera del periodo, duplicados y listas vacías. Los precios PVPC negativos se conservan si los proporciona ESIOS.
 
-Los cálculos monetarios usan `BigDecimal` y `RoundingMode.HALF_UP`, con redondeo por concepto a céntimos antes de calcular la suma total. El desglose de consola lo indica explícitamente. Los valores predeterminados son:
+El cálculo avanzado recibe un `InvoiceRequest` y devuelve un `InvoiceResult`. `BillingPeriod` separa el periodo facturado de la cobertura del CSV; `PowerTariff` admite periodos `SINGLE`, `P1`, `P2` y `P3`; `TaxRegime` permite configurar tipos, un mínimo del impuesto eléctrico cuando sea aplicable y el tratamiento fiscal de energía y potencia; `AdditionalCharge` permite añadir importes con tratamiento fiscal configurable. `TaxTreatment` define si cada concepto entra en la base del impuesto eléctrico y/o del IVA. Configurar el mínimo por MWh implica que es aplicable a todo el consumo de la solicitud; debe dejarse vacío si no corresponde. La asignación horaria de periodos tarifarios debe configurarse según el contrato y calendario aplicables.
+
+Los importes usan `BigDecimal` y `RoundingMode.HALF_UP`, con escala monetaria de 2 decimales. `RoundingPolicy` permite calcular bases fiscales con importes sin redondear o con líneas previamente redondeadas. Las líneas mostradas se redondean a céntimos y el total suma esas líneas, de modo que el desglose concilia. La firma simple previa de `InvoiceCalculator.calculate(...)` se conserva como adaptador de un periodo.
+
+Los valores predeterminados de la interfaz son:
 
 - Potencia: introducida por consola.
 - Precio de potencia: 0,078 €/kW/día.
@@ -129,6 +141,10 @@ Los cálculos monetarios usan `BigDecimal` y `RoundingMode.HALF_UP`, con redonde
 - IVA: 21 %.
 
 El resultado no contempla otros conceptos, descuentos ni cambios legales posteriores.
+
+### Limitaciones de la estimación
+
+El resultado es informativo, no una factura ni una liquidación fiscal. No modela automáticamente festivos/calendarios de periodos, condiciones específicas del contrato, bono social, excesos de potencia, descuentos ni todos los posibles cargos. Los tipos fiscales y la eventual aplicación del mínimo del impuesto eléctrico deben verificarse para el uso y las fechas facturadas; el valor predeterminado no garantiza vigencia legal.
 
 ## Manejo de excepciones
 

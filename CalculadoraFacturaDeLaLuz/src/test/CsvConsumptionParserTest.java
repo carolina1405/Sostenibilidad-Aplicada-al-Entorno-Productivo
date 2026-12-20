@@ -45,6 +45,33 @@ public class CsvConsumptionParserTest {
                     throw expected;
                 }
             }
+
+            Files.write(file, List.of(
+                    "fecha-hora;consumo_kWh",
+                    "2026-10-25T02:00:00+02:00;0.100",
+                    "2026-10-25T02:00:00+01:00;0.200"),
+                    StandardCharsets.UTF_8);
+            List<model.ConsumptionRecord> autumnHours =
+                    new CsvConsumptionParser().parse(file, YearMonth.of(2026, 10));
+            if (autumnHours.size() != 2
+                    || autumnHours.get(0).timestamp().equals(autumnHours.get(1).timestamp())) {
+                throw new AssertionError("las dos horas locales repetidas del cambio otoñal "
+                        + "deben conservar instantes distintos");
+            }
+
+            Files.write(file, List.of(
+                    "fecha-hora;consumo_kWh",
+                    "2026-10-25T02:00:00+02:00;0.100",
+                    "2026-10-25T00:00:00Z;0.200"),
+                    StandardCharsets.UTF_8);
+            try {
+                new CsvConsumptionParser().parse(file, YearMonth.of(2026, 10));
+                throw new AssertionError("se esperaba rechazar el mismo instante repetido");
+            } catch (CsvValidationException expected) {
+                if (!expected.getMessage().contains("duplicada")) {
+                    throw expected;
+                }
+            }
             System.out.println("CsvConsumptionParserTest: OK");
         } finally {
             Files.deleteIfExists(file);
