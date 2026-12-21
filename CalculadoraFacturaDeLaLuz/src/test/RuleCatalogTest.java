@@ -28,8 +28,11 @@ public class RuleCatalogTest {
 
         RuleCatalog catalog = RuleCatalog.loadExamples();
         RegulatoryRule rule = catalog.select(LocalDate.of(2026, 8, 1), "PENINSULA", "2.0TD");
-        if (!rule.version().equals("legacy-illustrative-2026-v1") || rule.verified()) {
+        if (!rule.version().equals("illustrative-2026-v3") || rule.verified()) {
             throw new AssertionError("el preset heredado debe identificarse como no verificado");
+        }
+        if (rule.electricityTaxPercent().compareTo(new BigDecimal("5.11269632")) != 0) {
+            throw new AssertionError("el ejemplo debe usar el tipo general de IEE publicado por la AEAT");
         }
         if (!catalog.availableTerritories(LocalDate.of(2026, 8, 1), "2.0TD")
                 .equals(List.of("PENINSULA", "CANARY_ISLANDS", "BALEARES", "CEUTA", "MELILLA"))) {
@@ -56,7 +59,12 @@ public class RuleCatalogTest {
                 || !rule.powerRatesPerKwDay().containsKey(PowerPeriod.P1)
                 || !rule.powerRatesPerKwDay().containsKey(PowerPeriod.P2)
                 || rule.powerRatesPerKwDay().get(PowerPeriod.P3)
-                .compareTo(new BigDecimal("0.078")) != 0) {
+                .compareTo(new BigDecimal("0.00198746")) != 0
+                || rule.powerRatesPerKwDay().get(PowerPeriod.P1)
+                .compareTo(new BigDecimal("0.07590250")) != 0
+                || rule.powerRatesPerKwDay().get(PowerPeriod.P2)
+                .compareTo(new BigDecimal("0.00198746")) != 0
+                || rule.meterRentalPerDay().compareTo(new BigDecimal("0.02663014")) != 0) {
             throw new AssertionError("faltan parámetros 2.0TD o ESIOS en la regla");
         }
         try {
@@ -67,8 +75,9 @@ public class RuleCatalogTest {
                 throw expected;
             }
         }
-        if (rule.sources().stream().noneMatch(source -> source.contains("no fuente normativa"))) {
-            throw new AssertionError("el origen ilustrativo debe quedar documentado");
+        if (rule.sources().stream().noneMatch(source -> source.contains("BOE-A-2025-26348"))
+                || rule.sources().stream().noneMatch(source -> source.contains("vigencia actual no confirmada"))) {
+            throw new AssertionError("deben documentarse las fuentes y límites de los valores ilustrativos");
         }
         if (rule.minimumElectricityTaxPerMWh().isPresent()) {
             throw new AssertionError("el mínimo IEE debe permanecer sin aplicar por defecto");

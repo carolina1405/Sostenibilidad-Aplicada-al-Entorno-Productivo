@@ -118,19 +118,20 @@ public final class InvoiceCalculator {
         }
 
         long days = period.billableDays();
-        BigDecimal rawPowerCost = calculatePowerCost(request.powerTariff(), days);
         BigDecimal rawMeterRental = request.meterRentalPerDay().multiply(BigDecimal.valueOf(days));
         List<AdditionalCharge> additionalCharges = request.additionalCharges();
 
         BigDecimal energyLine = money(rawEnergyCost);
         List<InvoiceLineItem> powerLines = calculatePowerLines(request.powerTariff(), days);
+        BigDecimal rawPowerCost = powerLines.stream()
+                .map(InvoiceLineItem::rawAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal powerLine = sumAmounts(powerLines);
         BigDecimal meterLine = money(rawMeterRental);
-        List<InvoiceLineItem> additionalLines = new ArrayList<>(additionalCharges.size());
-        for (AdditionalCharge charge : additionalCharges) {
-            additionalLines.add(new InvoiceLineItem(charge.code(), charge.description(),
-                    charge.amount(), money(charge.amount())));
-        }
+        List<InvoiceLineItem> additionalLines = additionalCharges.stream()
+                .map(charge -> new InvoiceLineItem(charge.code(), charge.description(),
+                        charge.amount(), money(charge.amount())))
+                .toList();
 
         RoundingPolicy roundingPolicy = request.roundingPolicy();
         TaxRegime taxRegime = request.taxRegime();
@@ -147,13 +148,10 @@ public final class InvoiceCalculator {
             electricityTaxBase = electricityTaxBase.add(
                     taxBase(rawMeterRental, meterLine, roundingPolicy));
         }
-        for (int i = 0; i < additionalCharges.size(); i++) {
-            if (additionalCharges.get(i).taxTreatment().electricityTaxable()) {
-                AdditionalCharge charge = additionalCharges.get(i);
-                electricityTaxBase = electricityTaxBase.add(
-                        taxBase(charge.amount(), additionalLines.get(i).amount(), roundingPolicy));
-            }
-        }
+        electricityTaxBase = electricityTaxBase.add(additionalCharges.stream()
+                .filter(charge -> charge.taxTreatment().electricityTaxable())
+                .map(charge -> taxBase(charge.amount(), money(charge.amount()), roundingPolicy))
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
 
         BigDecimal rawElectricityTax = electricityTaxBase
                 .multiply(taxRegime.electricityTaxPercent().movePointLeft(2));
@@ -174,13 +172,10 @@ public final class InvoiceCalculator {
         if (request.meterRentalTaxTreatment().vatTaxable()) {
             vatBase = vatBase.add(taxBase(rawMeterRental, meterLine, roundingPolicy));
         }
-        for (int i = 0; i < additionalCharges.size(); i++) {
-            if (additionalCharges.get(i).taxTreatment().vatTaxable()) {
-                AdditionalCharge charge = additionalCharges.get(i);
-                vatBase = vatBase.add(taxBase(
-                        charge.amount(), additionalLines.get(i).amount(), roundingPolicy));
-            }
-        }
+        vatBase = vatBase.add(additionalCharges.stream()
+                .filter(charge -> charge.taxTreatment().vatTaxable())
+                .map(charge -> taxBase(charge.amount(), money(charge.amount()), roundingPolicy))
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
         if (request.taxRegime().electricityTaxSubjectToVat()) {
             vatBase = vatBase.add(taxBase(rawElectricityTax, electricityTaxLine, roundingPolicy));
         }
@@ -337,32 +332,24 @@ public final class InvoiceCalculator {
         }
     }
 
-    private static BigDecimal calculatePowerCost(PowerTariff tariff, long days) {
-        BigDecimal cost = BigDecimal.ZERO;
-        for (PowerPeriod period : tariff.contractedKw().keySet()) {
-            cost = cost.add(tariff.contractedKw().get(period)
-                    .multiply(tariff.eurPerKwDay().get(period))
-                    .multiply(BigDecimal.valueOf(days)));
-        }
-        return cost;
-    }
-
     private static List<InvoiceLineItem> calculatePowerLines(PowerTariff tariff, long days) {
-        List<InvoiceLineItem> lines = new ArrayList<>();
-        for (Map.Entry<PowerPeriod, BigDecimal> entry : tariff.contractedKw().entrySet()) {
-            PowerPeriod powerPeriod = entry.getKey();
-            BigDecimal rawAmount = entry.getValue()
-                    .multiply(tariff.eurPerKwDay().get(powerPeriod))
-                    .multiply(BigDecimal.valueOf(days));
-            String description = powerPeriod == PowerPeriod.SINGLE
-                    ? "Término de potencia (" + formatCompact(tariff.eurPerKwDay().get(powerPeriod))
-                    + " €/kW/día)"
-                    : "Término de potencia " + powerPeriod + " ("
-                    + formatCompact(tariff.eurPerKwDay().get(powerPeriod)) + " €/kW/día)";
-            lines.add(new InvoiceLineItem("POWER_" + powerPeriod, description,
-                    rawAmount, money(rawAmount)));
-        }
-        return lines;
+        BigDecimal billableDays = BigDecimal.valueOf(days);
+        return tariff.contractedKw().entrySet().stream()
+                .map(entry -> {
+                    PowerPeriod period = entry.getKey();
+                    BigDecimal dailyRate = tariff.eurPerKwDay().get(period);
+                    BigDecimal rawAmount = entry.getValue()
+                            .multiply(dailyRate)
+                            .multiply(billableDays);
+                    String description = period == PowerPeriod.SINGLE
+                            ? "Término de potencia (" + formatCompact(dailyRate)
+                            + " €/kW/día)"
+                            : "Término de potencia " + period + " ("
+                            + formatCompact(dailyRate) + " €/kW/día)";
+                    return new InvoiceLineItem("POWER_" + period, description,
+                            rawAmount, money(rawAmount));
+                })
+                .toList();
     }
 
     private static BigDecimal sumAmounts(List<InvoiceLineItem> lines) {

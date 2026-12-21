@@ -75,8 +75,10 @@ java -cp out Main `
   --start-date 2026-08-01 --end-date 2026-08-31 `
   --power-p1 4.5 --power-p2 4.5 `
   --confirm-unverified-rules `
-  --audit-json auditoria.json --audit-csv auditoria.csv
+  --audit-json informes\agosto --audit-csv informes\agosto
 ```
+
+Las opciones `--audit-json` y `--audit-csv` reciben directorios, no nombres de archivo. Se guardan con los nombres predeterminados `auditoria-factura.json` y `auditoria-factura.csv`; si el directorio o alguno de sus directorios intermedios no existe, se crea. Las rutas relativas se resuelven desde el directorio de trabajo actual; una ruta absoluta debe escribirse explícitamente desde la raíz correspondiente. En modo interactivo se solicita por separado un directorio para cada formato.
 
 Como alternativa a las fechas se puede indicar `--year 2026 --month 8`. `--period-mode` acepta `month`, `exact` u `observed`; `month` y `exact` usan los límites indicados, mientras que `observed` calcula los fijos entre el primer y último día con lecturas. Las fechas son fechas locales completas (no horas arbitrarias). Para otros valores se admiten, entre otros, `--rate-p1`, `--rate-p2`, `--power-p3`, `--rate-p3`, `--iee`, `--vat`, `--meter`, `--iee-minimum-eur-mwh`, `--territory`, `--tariff`, `--rules`, `--coverage`, `--rounding`, `--esios-indicator-id`, `--esios-geo-id` y `--esios-zone`. Ejecuta `java -cp out Main --help` para ver la sintaxis.
 
@@ -88,7 +90,9 @@ El mínimo IEE tiene aplicabilidad `NOT_APPLICABLE`, `CONDITIONAL` o `UNKNOWN`. 
 
 ## Reglas, precios y fiscalidad
 
-El catálogo real predeterminado es `resources/config/verified-pvpc-rules.properties`. Actualmente contiene `rule.count=0`; no se asigna ningún valor regulatorio sin respaldo comprobable. El catálogo de demostración `resources/config/example-pvpc-rules.properties` incluye PENINSULA, CANARY_ISLANDS, BALEARES, CEUTA y MELILLA para 2.0TD, únicamente en modo `estimate`. Los valores ilustrativos canarios y de Ceuta/Melilla (incluidos IGIC 7% e IPSI 4%) son supuestos de demostración, no tipos locales verificados ni una estimación fiable de una factura.
+El catálogo real predeterminado es `resources/config/verified-pvpc-rules.properties`. Actualmente contiene `rule.count=0`; no se asigna ningún valor regulatorio sin respaldo comprobable. El catálogo de demostración `resources/config/example-pvpc-rules.properties` incluye PENINSULA, CANARY_ISLANDS, BALEARES, CEUTA y MELILLA para 2.0TD, únicamente en modo `estimate`. Usa el tipo general de IEE publicado por la AEAT (5,11269632 %), pero no modela la reducción temporal aplicable del 22 de marzo al 31 de mayo de 2026. Los valores canarios y de Ceuta/Melilla (IGIC 7 % e IPSI 4 %) siguen siendo aproximaciones generales, no tipos del suministro eléctrico confirmados.
+
+El respaldo de los ejemplos es desigual: **no todos sus datos proceden de fuentes recientes ni están comprobados para una factura eléctrica**. Los campos `verified=false` indican que la regla completa no está verificada aunque algunos componentes sí tengan fuentes oficiales. Los peajes y cargos de potencia 2.0TD son valores oficiales de 2026, pero solo componentes regulados; P3 repite P2 por el esquema común y no representa un tercer periodo de potencia 2.0TD. El alquiler se basa en una referencia oficial de 2008, sin confirmación de vigencia. El IEE usa el tipo general publicado por la AEAT, pero las reglas anuales no modelan la excepción temporal ni sus condiciones.
 
 El formato `.properties` de una regla verificada define versión, vigencia, territorio, tarifa, potencia, IEE y aplicabilidad del mínimo, IVA/IGIC/IPSI, alquiler, geo/indicador/zona ESIOS y tratamiento tributario. Las fuentes se registran como `rule.N.source.count` y `rule.N.source.K.{field,type,reference,url,publicationDate,consultedDate,note}`. Se exige una fuente adecuada para cada campo crítico, con tipo BOE/CNMC/REE/CONTRACT/INVOICE, referencia, URL, fecha de consulta y nota. Las fuentes BOE/CNMC/REE requieren también fecha de publicación. Puede cargarse un catálogo propio mediante `--rules`; en modo real no basta con escribir `verified=true`: el cargador comprueba campos, aplicabilidad y fuentes.
 
@@ -102,10 +106,15 @@ Fuentes oficiales identificadas para 2026:
 
 - La [Resolución CNMC de peajes 2026](https://www.boe.es/buscar/doc.php?id=BOE-A-2025-26348), anexo I, publica para 2.0TD los términos de potencia P1/P2: 23,324952 y 0,443770 €/kW año.
 - La [Orden TED/1524/2025 de cargos](https://www.boe.es/buscar/doc.php?id=BOE-A-2025-26705), segmento 1, publica P1/P2: 4,379461 y 0,281653 €/kW año.
+- El catálogo de ejemplo convierte la suma de esos peajes y cargos a 0,07590250 €/kW/día (P1) y 0,00198746 €/kW/día (P2), usando 365 días. Son solo componentes regulados: no incluyen el coste fijo de comercialización del PVPC y no representan el término total de potencia facturado.
+- La [Orden ITC/3860/2007](https://www.boe.es/buscar/doc.php?id=BOE-A-2007-22458), anexo II, recoge 0,81 €/mes para contador electrónico doméstico con discriminación horaria y telegestión en su tabla de 2008. El ejemplo lo convierte a 0,02663014 €/día, pero no se ha verificado que siga vigente ni que aplique al contador concreto.
 - La [Ley 37/1992 del IVA](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28740), la [Ley 38/1992 de Impuestos Especiales](https://www.boe.es/buscar/act.php?id=BOE-A-1992-28741) y la [información de tipos del IEE de la AEAT](https://sede.agenciatributaria.gob.es/Sede/impuestos-especiales-medioambientales/impuesto-especial-sobre-electricidad/liquidacion-pago-impuesto/tipo-impositivo.html) documentan el marco fiscal. El [RDL 7/2026](https://www.boe.es/buscar/doc.php?id=BOE-A-2026-6544) y el [RDL 18/2026](https://www.boe.es/buscar/doc.php?id=BOE-A-2026-14112) introducen medidas temporales; el tipo aplicable debe seleccionarse según fecha y condiciones legales.
+- La AEAT indica un tipo general de IEE del 5,11269632 % y una reducción temporal al 0,5 % para hechos imponibles del 22 de marzo al 31 de mayo de 2026. El ejemplo usa el tipo general y no modela la excepción ni sus condiciones; por tanto, no es exacto para ese intervalo.
 - La [documentación oficial de la API ESIOS](https://api.esios.ree.es/) documenta los filtros `geo_ids`. Los cinco geoIds anteriores se confirmaron en una respuesta del [indicador 1001](https://api.esios.ree.es/indicators/1001) consultada el 2026-12-20.
 
-Estas fuentes **no completan una regla utilizable**: los valores de peajes/cargos son componentes regulados, no justifican por sí solos el precio diario completo que espera `power.p1/p2`; además, quedan por verificar la fiscalidad por territorio y fecha (incluidos IGIC/IPSI y el mínimo IEE), el alquiler para el equipo concreto y el tratamiento tributario por concepto. Aunque la correspondencia geoId/zona ya se comprobó con ESIOS, debe registrarse como fuente estructurada para cada regla verificada. La regla de ejemplo de Península tampoco está verificada y no debe copiarse a otras zonas. El catálogo real sigue vacío y el modo real bloqueado hasta aportar evidencia para todos los campos.
+El 21 % es el tipo general del IVA publicado por la AEAT, pero no se modelan todas las posibles medidas temporales ni condiciones particulares. IGIC 7 % e IPSI 4 % son aproximaciones generales: no se ha confirmado que sean los tipos aplicables al suministro eléctrico de cada territorio, y la evidencia local para Melilla es limitada. El mínimo IEE queda vacío y su aplicabilidad como desconocida; el tratamiento fiscal por concepto también requiere confirmación para cada suministro.
+
+Por tanto, las fuentes disponibles **no completan reglas utilizables como tarifas reales**: los valores de peajes/cargos no justifican por sí solos el precio diario completo que espera `power.p1/p2`; el alquiler es histórico y no está confirmado como vigente; y la fiscalidad y el tratamiento por concepto no están comprobados para todos los territorios y fechas. La comprobación de los geoIds acredita únicamente la correspondencia zona/ESIOS. Aunque estos datos aproximan algunos componentes, las reglas de ejemplo no deben copiarse a reglas reales. El catálogo real sigue vacío y el modo real bloqueado hasta aportar evidencia suficiente para todos los campos.
 
 ## CSV de consumos
 
@@ -136,7 +145,7 @@ El resultado es una **estimación informativa**, no una factura ni liquidación 
 
 ## Salida y auditoría
 
-La consola distingue `REAL VERIFICADO` de `ESTIMACIÓN/NO VERIFICADA`. JSON y CSV registran modo, periodo, inputs no secretos, fuentes estructuradas, zona y rango ESIOS, cobertura, precios horarios usados, líneas brutas/redondeadas, bases fiscales, política de redondeo, total y advertencias. Se excluyen token y campos de entrada con nombres de secreto.
+La consola distingue `REAL VERIFICADO` de `ESTIMACIÓN/NO VERIFICADA`. En modo interactivo se solicita por separado un directorio para la auditoría JSON y CSV; dejar una respuesta vacía omite solo ese formato. Los archivos usan los nombres predeterminados `auditoria-factura.json` y `auditoria-factura.csv`, y se crean los directorios intermedios que falten. JSON y CSV registran modo, periodo, inputs no secretos, fuentes estructuradas, zona y rango ESIOS, cobertura, precios horarios usados, líneas brutas/redondeadas, bases fiscales, política de redondeo, total y advertencias. Se excluyen token y campos de entrada con nombres de secreto.
 
 No se incluyen golden tests activos de facturas reales porque no se han proporcionado facturas anonimizadas con desglose verificable. `src/test/resources/golden/README.md` especifica los datos que debe aportar el usuario. Los tests sintéticos no demuestran concordancia con facturas comerciales.
 

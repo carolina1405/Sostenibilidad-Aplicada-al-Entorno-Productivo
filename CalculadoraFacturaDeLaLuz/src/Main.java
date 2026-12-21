@@ -443,10 +443,12 @@ public class Main {
         new ConsoleFormatter().printResults(result);
         InvoiceAuditExporter exporter = new InvoiceAuditExporter();
         if (options.containsKey("audit-json")) {
-            exporter.writeJson(result, Path.of(options.get("audit-json")));
+            exporter.writeJson(result,
+                    resolveAuditPath(options.get("audit-json"), "auditoria-factura.json"));
         }
         if (options.containsKey("audit-csv")) {
-            exporter.writeCsv(result, Path.of(options.get("audit-csv")));
+            exporter.writeCsv(result,
+                    resolveAuditPath(options.get("audit-csv"), "auditoria-factura.csv"));
         }
     }
 
@@ -657,7 +659,8 @@ public class Main {
 
     private static void writeOptionalAudits(Scanner scanner, InvoiceResult result) throws IOException {
         printInputSection("EXPORTAR INFORME DE AUDITORÍA");
-        printPrompt("Ruta del archivo o carpeta para JSON (vacío para omitir): ");
+        System.out.println("Cada respuesta vacía omite solo ese formato; para omitir ambos, deja ambas rutas vacías.");
+        printPrompt("Directorio para guardar el informe JSON (Intro omite solo JSON): ");
         if (!scanner.hasNextLine()) {
             printInputSectionEnd();
             return;
@@ -669,7 +672,7 @@ public class Main {
             new InvoiceAuditExporter().writeJson(result, destination);
             System.out.println("Informe JSON guardado en: " + destination.toAbsolutePath());
         }
-        printPrompt("Ruta del archivo o carpeta para CSV (vacío para omitir): ");
+        printPrompt("Directorio para guardar el informe CSV (Intro omite solo CSV): ");
         if (!scanner.hasNextLine()) {
             printInputSectionEnd();
             return;
@@ -685,8 +688,7 @@ public class Main {
     }
 
     private static Path resolveAuditPath(String input, String defaultFileName) {
-        Path destination = Path.of(input);
-        return Files.isDirectory(destination) ? destination.resolve(defaultFileName) : destination;
+        return Path.of(input).resolve(defaultFileName);
     }
 
     private static Map<String, String> parseOptions(String[] args) {
@@ -807,7 +809,9 @@ public class Main {
         System.out.println("  Si se indica un mínimo manual, añade --confirm-iee-minimum-applicability.");
         System.out.println("  [--rounding rounded|unrounded] [--esios-indicator-id <id>]");
         System.out.println("  [--esios-geo-id <id>] [--esios-zone <nombre>]");
-        System.out.println("  [--audit-json <ruta>] [--audit-csv <ruta>] [--confirm-unverified-rules]");
+        System.out.println("  [--audit-json <directorio>] [--audit-csv <directorio>]");
+        System.out.println("  Los informes se guardan como auditoria-factura.json y auditoria-factura.csv.");
+        System.out.println("  [--confirm-unverified-rules]");
         System.out.println("  El token ESIOS se configura exclusivamente con ESIOS_API_TOKEN.");
     }
 

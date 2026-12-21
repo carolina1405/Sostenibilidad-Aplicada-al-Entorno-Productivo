@@ -22,6 +22,7 @@ public final class InvoiceAuditExporter {
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT);
 
     public void writeJson(InvoiceResult result, Path destination) throws IOException {
+        createParentDirectories(destination);
         InvoiceMetadata metadata = result.metadata();
         try (BufferedWriter writer = Files.newBufferedWriter(destination, StandardCharsets.UTF_8)) {
             writer.write("{\n");
@@ -107,6 +108,7 @@ public final class InvoiceAuditExporter {
     }
 
     public void writeCsv(InvoiceResult result, Path destination) throws IOException {
+        createParentDirectories(destination);
         InvoiceMetadata metadata = result.metadata();
         try (BufferedWriter writer = Files.newBufferedWriter(destination, StandardCharsets.UTF_8)) {
             writer.write("seccion;campo;valor;importe_bruto_eur;importe_redondeado_eur\n");
@@ -157,6 +159,7 @@ public final class InvoiceAuditExporter {
                     csvRow(writer, "entrada", input.getKey(), input.getValue(), "", "");
                 }
             }
+
             for (InvoiceLineItem line : result.lines()) {
                 csvRow(writer, "desglose", line.description(), "",
                         line.rawAmount().toPlainString(), line.amount().toPlainString());
@@ -170,6 +173,13 @@ public final class InvoiceAuditExporter {
             for (String warning : result.warnings()) {
                 csvRow(writer, "advertencia", "aviso", warning, "", "");
             }
+        }
+    }
+
+    private static void createParentDirectories(Path destination) throws IOException {
+        Path parent = destination.getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
         }
     }
 

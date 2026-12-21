@@ -14,8 +14,10 @@ import java.util.Map;
 public class MainNonInteractiveTest {
     public static void main(String[] args) throws IOException {
         Path csv = Files.createTempFile("pvpc-cli-", ".csv");
-        Path json = Files.createTempFile("pvpc-audit-", ".json");
-        Path csvAudit = Files.createTempFile("pvpc-audit-", ".csv");
+        Path auditRoot = Files.createTempDirectory("pvpc-audit-");
+        Path auditDirectory = auditRoot.resolve("nested").resolve("reports");
+        Path json = auditDirectory.resolve("auditoria-factura.json");
+        Path csvAudit = auditDirectory.resolve("auditoria-factura.csv");
         try {
             Files.writeString(csv,
                     "timestamp,consumption_kWh\n2026-08-10T10:00:00+02:00,0,500\n",
@@ -30,8 +32,8 @@ public class MainNonInteractiveTest {
                     "--esios-geo-id", "777",
                     "--esios-zone", "Zona de prueba",
                     "--confirm-unverified-rules",
-                    "--audit-json", json.toString(),
-                    "--audit-csv", csvAudit.toString()
+                    "--audit-json", auditDirectory.toString(),
+                    "--audit-csv", auditDirectory.toString()
             };
             ByteArrayOutputStream output = new ByteArrayOutputStream();
             PrintStream originalOut = System.out;
@@ -138,6 +140,9 @@ public class MainNonInteractiveTest {
             Files.deleteIfExists(csv);
             Files.deleteIfExists(json);
             Files.deleteIfExists(csvAudit);
+            Files.deleteIfExists(auditDirectory);
+            Files.deleteIfExists(auditDirectory.getParent());
+            Files.deleteIfExists(auditRoot);
         }
     }
 }

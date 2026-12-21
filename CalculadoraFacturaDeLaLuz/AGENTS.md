@@ -52,7 +52,7 @@ java -cp out test.MainNonInteractiveTest
 
 ## 3. Estado Actual y Componentes Clave
 
-1. **`Main`**: Punto de entrada interactivo y CLI. Admite periodo de facturación por fechas, 2.0TD P1/P2 por defecto y configuración avanzada; consulta ESIOS mediante `ESIOS_API_TOKEN`. La consola usa UTF-8 para entrada y salida, y la compilación debe declarar `-encoding UTF-8`.
+1. **`Main`**: Punto de entrada interactivo y CLI. Admite periodo de facturación por fechas, 2.0TD P1/P2 por defecto y configuración avanzada; consulta ESIOS mediante `ESIOS_API_TOKEN`. La consola usa UTF-8 para entrada y salida, y la compilación debe declarar `-encoding UTF-8`. La exportación interactiva solicita JSON y CSV por separado; una ruta vacía omite solo ese formato.
 2. **Catálogos de reglas**: el catálogo verificado predeterminado está vacío hasta registrar valores y fuentes oficiales completas. Los valores heredados solo aparecen en el catálogo de ejemplos y requieren modo `estimate`.
 3. **Paquetes**:
    - **`model`**: periodos, lecturas, tramos de potencia, régimen fiscal, cargos y resultados como records Java 17.
@@ -99,7 +99,7 @@ java -cp out test.MainNonInteractiveTest
 - El mínimo IEE se deja vacío y no se aplica salvo que el usuario o una regla verificada lo configure para el suministro y vigencia aplicables.
 - Un mínimo IEE manual requiere confirmar `--confirm-iee-minimum-applicability`; registrar si se confirmó y advertir en consola cuando no exista confirmación.
 - ESIOS recibe el indicador y `geo_id` configurados. Consola y auditoría guardan zona y rango consultado, nunca el token.
-- `Main` admite CLI con `--mode`, `--file`, fechas o año/mes, potencia P1/P2, ajustes fiscales y exportación `--audit-json`/`--audit-csv`; el token sigue exclusivamente en el entorno.
+- `Main` admite CLI con `--mode`, `--file`, fechas o año/mes, potencia P1/P2, ajustes fiscales y exportación `--audit-json`/`--audit-csv`. Esas opciones reciben directorios; los informes usan nombres predeterminados y se crean los directorios intermedios. Las rutas relativas parten del directorio de trabajo; solo son absolutas si se escriben explícitamente desde la raíz. El token sigue exclusivamente en el entorno.
 - El CSV admite encabezados habituales y columnas en orden inverso cuando la cabecera permite identificarlas; filas cuarto-horarias se rechazan explícitamente en vez de transformarse.
 - La auditoría conserva modo, parámetros no secretos, reglas/fuentes estructuradas, precios horarios usados, líneas brutas y redondeadas, bases fiscales, cobertura y advertencias.
 - No afirmar concordancia con facturas reales sin fixtures anonimizados y datos de referencia verificables; los casos sintéticos no son golden tests regulatorios.
@@ -180,12 +180,16 @@ Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módu
 - Implementar un cliente ESIOS mockeable o con respuestas en caché para ejecutar tests de integración sin consumir cuota de la API ni requerir un token real durante los tests automáticos.
 - Utilizar los ficheros generados por `GeneradorCSV` para validar casos de borde (huecos entre horas, periodos parciales, registros únicos).
 
+### H. Estilo funcional
+- Preferir programación funcional de Java (streams, lambdas, referencias a métodos y transformaciones inmutables) para filtrar, transformar y agregar colecciones siempre que mejore la claridad y sea adecuada al flujo.
+- No forzar streams en lógica con efectos secundarios o control de flujo complejo, ni asumir que mejoran el rendimiento sin medirlo.
+
 ---
 
 ## 5. Directrices para el Agente de IA (AI Coding Rules)
 
 1. **Cambios Incrementales**: Realizar modificaciones modulares comprobando la compilación mediante el comando de PowerShell descrito anteriormente tras cada cambio relevante.
-2. **Preservar Valores de Ejemplo**: Los valores históricos (0,078 €/kW/día, contador 0,027 €/día, IEE 5,1127 %, IVA 21 %) solo pueden mantenerse identificados como ilustrativos hasta verificarlos con fuentes oficiales. No etiquetarlos como tarifa vigente; reemplazar o versionar las reglas con publicaciones BOE/CNMC/REE antes de una estimación normativa.
+2. **Preservar Valores de Ejemplo**: El catálogo de ejemplos usa para 2.0TD peajes y cargos oficiales de 2026 convertidos a €/kW/día, pero no incluye el coste fijo de comercialización del PVPC y no representa el precio total de potencia facturado. El alquiler de ejemplo deriva de la tarifa de 0,81 €/mes publicada para 2008; su vigencia actual y aplicación al equipo concreto no están confirmadas. Ambos deben seguir marcados como incompletos/ilustrativos; no etiquetarlos como tarifas actuales verificadas ni copiarlos al catálogo real. El ejemplo usa el tipo general de IEE publicado por la AEAT (5,11269632 %), pero no modela la reducción temporal al 0,5 % aplicable del 22 de marzo al 31 de mayo de 2026 ni sus condiciones. Los porcentajes de IVA, IGIC e IPSI de ejemplo requieren vigencia y aplicabilidad verificadas; IGIC 7 % e IPSI 4 % son aproximaciones generales, no tipos del suministro eléctrico confirmados.
 3. **No romper la compatibilidad de lectura**: Conservar el soporte flexible para delimitadores en el CSV.
 4. **Tratamiento Explícito de Excepciones**: Al añadir o modificar métodos, asegurar que cada ruta de error potencial tenga su correspondiente bloque `try-catch` especializado.
 5. **Validación Automática**: Compilar con `javac -encoding UTF-8 --release 17 -d out $sources` y ejecutar las diez pruebas listadas en la sección de comandos. Las pruebas deben usar el servicio ESIOS inyectado o simulado; no requieren token ni llamadas de red. `CsvGeneratedFixturesTest` genera sus propios casos en un directorio temporal. Ejecuta `GeneradorCSV` solo cuando necesites generar fixtures accesibles para probar manualmente. No ejecutes una consulta real a ESIOS como parte de las pruebas automáticas.

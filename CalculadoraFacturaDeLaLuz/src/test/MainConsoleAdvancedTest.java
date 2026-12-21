@@ -14,7 +14,8 @@ import java.util.Scanner;
 public class MainConsoleAdvancedTest {
     public static void main(String[] args) throws IOException {
         Path csv = Files.createTempFile("consumo-avanzado-", ".csv");
-        Path auditDirectory = Files.createTempDirectory("auditoria-avanzada-");
+        Path auditRoot = Files.createTempDirectory("auditoria-avanzada-");
+        Path auditDirectory = auditRoot.resolve("nested").resolve("reports");
         try {
             Files.writeString(csv,
                     "fecha-hora;consumo_kWh\n2026-08-10T10:00:00+02:00;0,500\n",
@@ -31,17 +32,18 @@ public class MainConsoleAdvancedTest {
             String report = runConsole(input);
             assertContains(report, "Término de potencia P1");
             assertContains(report, "Término de potencia P3");
-            assertContains(report, "Término de potencia P3 (0,078 €/kW/día)");
+            assertContains(report, "Término de potencia P3 (0,00198746 €/kW/día)");
             assertContains(report, "Cargo de prueba");
             assertContains(report, "Base impuesto eléctrico");
             assertContains(report, "Cobertura incompleta");
-            assertContains(report, "Ruta del archivo o carpeta para JSON (vacío para omitir):");
-            assertContains(report, "Ruta del archivo o carpeta para CSV (vacío para omitir):");
+            assertContains(report, "Cada respuesta vacía omite solo ese formato");
+            assertContains(report, "Directorio para guardar el informe JSON (Intro omite solo JSON):");
+            assertContains(report, "Directorio para guardar el informe CSV (Intro omite solo CSV):");
             assertContains(report, "Informe JSON guardado en:");
             Path jsonAudit = auditDirectory.resolve("auditoria-factura.json");
             Path csvAudit = auditDirectory.resolve("auditoria-factura.csv");
             if (!Files.isRegularFile(jsonAudit) || !Files.isRegularFile(csvAudit)) {
-                throw new AssertionError("al indicar una carpeta debe crear el informe JSON por defecto");
+                throw new AssertionError("debe crear carpetas intermedias e informes con nombres predeterminados");
             }
             String json = Files.readString(jsonAudit, StandardCharsets.UTF_8);
             assertContains(json, "\"desglose\"");
@@ -61,8 +63,8 @@ public class MainConsoleAdvancedTest {
                     "2", "2026", "8", "1", "s", "1", "1", csv.toString(),
                     "3.45", "3.45", "", "", "", "", "", "", "");
             String simpleReport = runConsole(simpleInput);
-            assertContains(simpleReport, "Término de potencia P1 (0,078 €/kW/día)");
-            assertContains(simpleReport, "Impuesto eléctrico (5,1127%)");
+            assertContains(simpleReport, "Término de potencia P1 (0,0759025 €/kW/día)");
+            assertContains(simpleReport, "Impuesto eléctrico (5,11269632%)");
             assertContains(simpleReport, "1) Península");
             assertContains(simpleReport, "2) Canarias");
             assertContains(simpleReport, "3) Baleares");
@@ -90,6 +92,8 @@ public class MainConsoleAdvancedTest {
             Files.deleteIfExists(auditDirectory.resolve("auditoria-factura.json"));
             Files.deleteIfExists(auditDirectory.resolve("auditoria-factura.csv"));
             Files.deleteIfExists(auditDirectory);
+            Files.deleteIfExists(auditDirectory.getParent());
+            Files.deleteIfExists(auditRoot);
         }
     }
 
