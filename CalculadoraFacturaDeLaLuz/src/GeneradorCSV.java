@@ -18,7 +18,7 @@ public class GeneradorCSV {
         if (args.length > 1) {
             throw new IllegalArgumentException("Uso: java -cp out GeneradorCSV [directorio-salida]");
         }
-        Path outputDirectory = args.length == 0 ? Path.of(".") : Path.of(args[0]);
+        Path outputDirectory = args.length == 0 ? Path.of("ejemplos") : Path.of(args[0]);
         Files.createDirectories(outputDirectory);
         generate(outputDirectory);
     }

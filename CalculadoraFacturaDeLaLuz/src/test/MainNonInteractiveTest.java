@@ -63,6 +63,21 @@ public class MainNonInteractiveTest {
             if (audit.contains("ESIOS_API_TOKEN")) {
                 throw new AssertionError("la auditoría no debe exponer el token");
             }
+            ByteArrayOutputStream repeatedOutput = new ByteArrayOutputStream();
+            try {
+                System.setOut(new PrintStream(repeatedOutput, true, StandardCharsets.UTF_8));
+                MainTestHarness.runNonInteractive(options,
+                        (start, end) -> Map.of(start, new BigDecimal("0.20")));
+            } finally {
+                System.setOut(originalOut);
+            }
+            Path numberedJson = auditDirectory.resolve("auditoria-factura (1).json");
+            Path numberedCsv = auditDirectory.resolve("auditoria-factura (1).csv");
+            if (!Files.isRegularFile(numberedJson) || !Files.isRegularFile(numberedCsv)
+                    || !Files.readString(json, StandardCharsets.UTF_8).equals(audit)
+                    || !Files.readString(csvAudit, StandardCharsets.UTF_8).equals(auditTable)) {
+                throw new AssertionError("las auditorías existentes deben conservarse y generar nombres numerados");
+            }
             String[] canaryEstimate = {
                     "--mode", "estimate",
                     "--territory", "CANARY_ISLANDS",
@@ -140,6 +155,8 @@ public class MainNonInteractiveTest {
             Files.deleteIfExists(csv);
             Files.deleteIfExists(json);
             Files.deleteIfExists(csvAudit);
+            Files.deleteIfExists(auditDirectory.resolve("auditoria-factura (1).json"));
+            Files.deleteIfExists(auditDirectory.resolve("auditoria-factura (1).csv"));
             Files.deleteIfExists(auditDirectory);
             Files.deleteIfExists(auditDirectory.getParent());
             Files.deleteIfExists(auditRoot);

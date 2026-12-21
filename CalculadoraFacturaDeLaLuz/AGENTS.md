@@ -6,9 +6,9 @@ Este documento define la estructura, estándares y buenas prácticas para cualqu
 
 ## 1. Contexto del Proyecto
 
-Aplicación Java (JDK 17+) que calcula una estimación de la factura eléctrica a partir del consumo horario importado desde un fichero CSV y de los precios de la tarifa regulada (PVPC, indicador ESIOS 1001 para la zona peninsular).
+Aplicación Java (JDK 21+) que calcula una estimación de la factura eléctrica a partir del consumo horario importado desde un fichero CSV y de los precios de la tarifa regulada (PVPC, indicador ESIOS 1001 para la zona peninsular).
 
-- **Lenguaje / Versión**: Java 17+
+- **Lenguaje / Versión**: Java 21+
 - **Entrada Principal**: Archivo CSV con consumo horario y fecha en formato ISO-8601 con zona horaria/desplazamiento UTC.
 - **Servicio Externo**: API de ESIOS (Red Eléctrica) vía HTTP (cabecera `x-api-key`).
 - **Reglas Configurables**: Catálogo verificado predeterminado en `resources/config/verified-pvpc-rules.properties`; ejemplos no verificados separados en `resources/config/example-pvpc-rules.properties`.
@@ -27,7 +27,7 @@ $env:ESIOS_API_TOKEN = "TU_TOKEN_AQUI"
 $sources = Get-ChildItem -Path src -Recurse -Filter *.java | ForEach-Object { $_.FullName }
 
 # Compilar
-javac -encoding UTF-8 --release 17 -d out $sources
+javac -encoding UTF-8 --release 21 -d out $sources
 
 # Generar datos CSV de prueba
 java -cp out GeneradorCSV
@@ -55,7 +55,7 @@ java -cp out test.MainNonInteractiveTest
 1. **`Main`**: Punto de entrada interactivo y CLI. Admite periodo de facturación por fechas, 2.0TD P1/P2 por defecto y configuración avanzada; consulta ESIOS mediante `ESIOS_API_TOKEN`. La consola usa UTF-8 para entrada y salida, y la compilación debe declarar `-encoding UTF-8`. La exportación interactiva solicita JSON y CSV por separado; una ruta vacía omite solo ese formato.
 2. **Catálogos de reglas**: el catálogo verificado predeterminado está vacío hasta registrar valores y fuentes oficiales completas. Los valores heredados solo aparecen en el catálogo de ejemplos y requieren modo `estimate`.
 3. **Paquetes**:
-   - **`model`**: periodos, lecturas, tramos de potencia, régimen fiscal, cargos y resultados como records Java 17.
+   - **`model`**: periodos, lecturas, tramos de potencia, régimen fiscal, cargos y resultados como records Java 21.
    - **`parser`**: `CsvConsumptionParser`, con lectura, validación y resolución de rutas CSV.
    - **`client`**: `EsiosPriceClient` e `EsiosPriceService`, con acceso HTTP y caché de respuestas.
    - **`service`**: `InvoiceCalculator`, motor numérico de la factura.
@@ -67,13 +67,13 @@ java -cp out test.MainNonInteractiveTest
    - Éxito: mes completo/parcial, huecos horarios/diarios, registro único, formatos CSV mixtos, encabezado invertido y días DST de 23/25 horas.
    - Error: archivos vacíos/sin registros, cabecera o filas inválidas, fecha/zona inválida, granularidad no horaria, consumo inválido/negativo, fecha fuera de periodo y lecturas duplicadas.
    - Los casos de error usan el prefijo `caso_error_`; no representan toda entrada CSV inválida posible.
-   - Acepta un directorio de salida opcional; sin argumento escribe en el directorio actual.
+   - Sin argumento guarda los archivos en `ejemplos`; acepta un directorio de salida opcional.
    - `test.CsvGeneratedFixturesTest` verifica cada fixture contra `CsvConsumptionParser` sin requerir red ni token.
    - `consumo-ejemplo-enero-2026.csv` es un ejemplo existente con separador coma.
 
 ## 3.1 Comportamiento del cálculo
 
-- Los registros deben pertenecer al año y mes indicados por consola.
+- En el flujo interactivo, los registros deben pertenecer al año y mes seleccionados. En el CLI, deben quedar dentro del intervalo indicado mediante `--year`/`--month` o `--start-date`/`--end-date`.
 - El término de energía suma, solo para las filas presentes, `consumo × precio PVPC`.
 - Los huecos horarios o diarios no se rellenan con consumo cero.
 - `BillingPeriod` es independiente de las fechas observadas: admite periodo observado o mes natural.
@@ -99,7 +99,7 @@ java -cp out test.MainNonInteractiveTest
 - El mínimo IEE se deja vacío y no se aplica salvo que el usuario o una regla verificada lo configure para el suministro y vigencia aplicables.
 - Un mínimo IEE manual requiere confirmar `--confirm-iee-minimum-applicability`; registrar si se confirmó y advertir en consola cuando no exista confirmación.
 - ESIOS recibe el indicador y `geo_id` configurados. Consola y auditoría guardan zona y rango consultado, nunca el token.
-- `Main` admite CLI con `--mode`, `--file`, fechas o año/mes, potencia P1/P2, ajustes fiscales y exportación `--audit-json`/`--audit-csv`. Esas opciones reciben directorios; los informes usan nombres predeterminados y se crean los directorios intermedios. Las rutas relativas parten del directorio de trabajo; solo son absolutas si se escriben explícitamente desde la raíz. El token sigue exclusivamente en el entorno.
+- `Main` admite CLI con `--mode`, `--file`, fechas o año/mes, potencia P1/P2, ajustes fiscales y exportación `--audit-json`/`--audit-csv`. Esas opciones reciben solo directorios, no nombres de archivo; los informes usan nombres predeterminados y, para no sobrescribir, añaden `(1)`, `(2)`, etc. antes de la extensión cuando ya existe un informe. Se crean los directorios intermedios. Las rutas relativas parten del directorio de trabajo; solo son absolutas si se escriben explícitamente desde la raíz. El token sigue exclusivamente en el entorno.
 - El CSV admite encabezados habituales y columnas en orden inverso cuando la cabecera permite identificarlas; filas cuarto-horarias se rechazan explícitamente en vez de transformarse.
 - La auditoría conserva modo, parámetros no secretos, reglas/fuentes estructuradas, precios horarios usados, líneas brutas y redondeadas, bases fiscales, cobertura y advertencias.
 - No afirmar concordancia con facturas reales sin fixtures anonimizados y datos de referencia verificables; los casos sintéticos no son golden tests regulatorios.
@@ -160,7 +160,7 @@ Cualquier cambio o refactorización realizada por agentes de IA debe adherirse e
 
 ### E. Arquitectura y Separación de Responsabilidades
 Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módulos con responsabilidades únicas:
-- **`model`**: DTOs inmutables (utilizar `record` de Java 17 para representar lecturas horarias, precios PVPC y resúmenes de factura).
+- **`model`**: DTOs inmutables (utilizar `record` de Java 21 para representar lecturas horarias, precios PVPC y resúmenes de factura).
 - **`parser`**: Lógica aislada de lectura y validación del CSV.
 - **`client`**: Cliente HTTP para la API de ESIOS con control de errores HTTP (401, 403, 500, timeouts).
 - **`service`**: Motor de cálculo numérico de la factura (aplicación de tarifas, impuestos y desgloses).
@@ -192,4 +192,4 @@ Al refactorizar o añadir nuevas funcionalidades, desacoplar el código en módu
 2. **Preservar Valores de Ejemplo**: El catálogo de ejemplos usa para 2.0TD peajes y cargos oficiales de 2026 convertidos a €/kW/día, pero no incluye el coste fijo de comercialización del PVPC y no representa el precio total de potencia facturado. El alquiler de ejemplo deriva de la tarifa de 0,81 €/mes publicada para 2008; su vigencia actual y aplicación al equipo concreto no están confirmadas. Ambos deben seguir marcados como incompletos/ilustrativos; no etiquetarlos como tarifas actuales verificadas ni copiarlos al catálogo real. El ejemplo usa el tipo general de IEE publicado por la AEAT (5,11269632 %), pero no modela la reducción temporal al 0,5 % aplicable del 22 de marzo al 31 de mayo de 2026 ni sus condiciones. Los porcentajes de IVA, IGIC e IPSI de ejemplo requieren vigencia y aplicabilidad verificadas; IGIC 7 % e IPSI 4 % son aproximaciones generales, no tipos del suministro eléctrico confirmados.
 3. **No romper la compatibilidad de lectura**: Conservar el soporte flexible para delimitadores en el CSV.
 4. **Tratamiento Explícito de Excepciones**: Al añadir o modificar métodos, asegurar que cada ruta de error potencial tenga su correspondiente bloque `try-catch` especializado.
-5. **Validación Automática**: Compilar con `javac -encoding UTF-8 --release 17 -d out $sources` y ejecutar las diez pruebas listadas en la sección de comandos. Las pruebas deben usar el servicio ESIOS inyectado o simulado; no requieren token ni llamadas de red. `CsvGeneratedFixturesTest` genera sus propios casos en un directorio temporal. Ejecuta `GeneradorCSV` solo cuando necesites generar fixtures accesibles para probar manualmente. No ejecutes una consulta real a ESIOS como parte de las pruebas automáticas.
+5. **Validación Automática**: Compilar con `javac -encoding UTF-8 --release 21 -d out $sources` y ejecutar las diez pruebas listadas en la sección de comandos. Las pruebas deben usar el servicio ESIOS inyectado o simulado; no requieren token ni llamadas de red. `CsvGeneratedFixturesTest` genera sus propios casos en un directorio temporal. Ejecuta `GeneradorCSV` solo cuando necesites generar fixtures accesibles para probar manualmente. No ejecutes una consulta real a ESIOS como parte de las pruebas automáticas.

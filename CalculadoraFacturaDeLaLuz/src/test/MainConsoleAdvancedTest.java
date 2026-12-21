@@ -37,6 +37,7 @@ public class MainConsoleAdvancedTest {
             assertContains(report, "Base impuesto eléctrico");
             assertContains(report, "Cobertura incompleta");
             assertContains(report, "Cada respuesta vacía omite solo ese formato");
+            assertContains(report, "Indica solo el directorio, no el nombre del archivo");
             assertContains(report, "Directorio para guardar el informe JSON (Intro omite solo JSON):");
             assertContains(report, "Directorio para guardar el informe CSV (Intro omite solo CSV):");
             assertContains(report, "Informe JSON guardado en:");

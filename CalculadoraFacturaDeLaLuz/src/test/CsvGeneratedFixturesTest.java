@@ -15,7 +15,8 @@ public class CsvGeneratedFixturesTest {
     private static final YearMonth AUGUST_2026 = YearMonth.of(2026, 8);
 
     public static void main(String[] args) throws IOException {
-        Path outputDirectory = Files.createTempDirectory("csv-fixtures-");
+        Path temporaryDirectory = Files.createTempDirectory("csv-fixtures-");
+        Path outputDirectory = temporaryDirectory.resolve("ejemplos");
         try {
             runGenerator(outputDirectory);
             CsvConsumptionParser parser = new CsvConsumptionParser();
@@ -60,12 +61,15 @@ public class CsvGeneratedFixturesTest {
             }
             System.out.println("CsvGeneratedFixturesTest: OK");
         } finally {
-            try (var files = Files.list(outputDirectory)) {
-                for (Path file : files.toList()) {
-                    Files.deleteIfExists(file);
+            if (Files.exists(outputDirectory)) {
+                try (var files = Files.list(outputDirectory)) {
+                    for (Path file : files.toList()) {
+                        Files.deleteIfExists(file);
+                    }
                 }
+                Files.deleteIfExists(outputDirectory);
             }
-            Files.deleteIfExists(outputDirectory);
+            Files.deleteIfExists(temporaryDirectory);
         }
     }
 

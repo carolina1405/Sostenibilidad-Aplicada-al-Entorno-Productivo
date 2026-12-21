@@ -51,6 +51,7 @@ import java.util.Set;
 import java.util.Scanner;
 
 public class Main {
+    private static final int MINIMUM_JAVA_FEATURE = 21;
     private static final ZoneId SPANISH_ZONE = ZoneId.of("Europe/Madrid");
     private static final String DEFAULT_TERRITORY = "PENINSULA";
     private static final String DEFAULT_TARIFF = "2.0TD";
@@ -67,6 +68,12 @@ public class Main {
             "confirm-unverified-rules", "confirm-iee-minimum-applicability");
 
     public static void main(String[] args) {
+        if (Runtime.version().feature() < MINIMUM_JAVA_FEATURE) {
+            System.err.println("Se requiere Java 21 o posterior. Java detectado: "
+                    + System.getProperty("java.version") + ".");
+            System.exit(1);
+            return;
+        }
         configureUtf8Console();
         try {
             if (args.length > 0) {
@@ -660,6 +667,7 @@ public class Main {
     private static void writeOptionalAudits(Scanner scanner, InvoiceResult result) throws IOException {
         printInputSection("EXPORTAR INFORME DE AUDITORÍA");
         System.out.println("Cada respuesta vacía omite solo ese formato; para omitir ambos, deja ambas rutas vacías.");
+        System.out.println("Indica solo el directorio, no el nombre del archivo. Si ya existe, se añade (1), (2), etc.");
         printPrompt("Directorio para guardar el informe JSON (Intro omite solo JSON): ");
         if (!scanner.hasNextLine()) {
             printInputSectionEnd();
@@ -668,8 +676,8 @@ public class Main {
         String json = scanner.nextLine().trim();
         System.out.println();
         if (!json.isEmpty()) {
-            Path destination = resolveAuditPath(json, "auditoria-factura.json");
-            new InvoiceAuditExporter().writeJson(result, destination);
+            Path destination = new InvoiceAuditExporter().writeJson(
+                    result, resolveAuditPath(json, "auditoria-factura.json"));
             System.out.println("Informe JSON guardado en: " + destination.toAbsolutePath());
         }
         printPrompt("Directorio para guardar el informe CSV (Intro omite solo CSV): ");
@@ -680,8 +688,8 @@ public class Main {
         String csv = scanner.nextLine().trim();
         System.out.println();
         if (!csv.isEmpty()) {
-            Path destination = resolveAuditPath(csv, "auditoria-factura.csv");
-            new InvoiceAuditExporter().writeCsv(result, destination);
+            Path destination = new InvoiceAuditExporter().writeCsv(
+                    result, resolveAuditPath(csv, "auditoria-factura.csv"));
             System.out.println("Informe CSV guardado en: " + destination.toAbsolutePath());
         }
         printInputSectionEnd();
@@ -810,7 +818,7 @@ public class Main {
         System.out.println("  [--rounding rounded|unrounded] [--esios-indicator-id <id>]");
         System.out.println("  [--esios-geo-id <id>] [--esios-zone <nombre>]");
         System.out.println("  [--audit-json <directorio>] [--audit-csv <directorio>]");
-        System.out.println("  Los informes se guardan como auditoria-factura.json y auditoria-factura.csv.");
+        System.out.println("  Indica solo directorios; se usan nombres predeterminados y se añade (1), (2), etc. si existen.");
         System.out.println("  [--confirm-unverified-rules]");
         System.out.println("  El token ESIOS se configura exclusivamente con ESIOS_API_TOKEN.");
     }

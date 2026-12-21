@@ -9,8 +9,10 @@ import java.io.BufferedWriter;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -21,10 +23,11 @@ public final class InvoiceAuditExporter {
     private static final DateTimeFormatter HOUR_FORMAT =
             DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT);
 
-    public void writeJson(InvoiceResult result, Path destination) throws IOException {
-        createParentDirectories(destination);
+    public Path writeJson(InvoiceResult result, Path destination) throws IOException {
         InvoiceMetadata metadata = result.metadata();
-        try (BufferedWriter writer = Files.newBufferedWriter(destination, StandardCharsets.UTF_8)) {
+        NewAuditFile auditFile = createNewAuditFile(destination);
+        try (auditFile) {
+            BufferedWriter writer = auditFile.writer();
             writer.write("{\n");
             field(writer, "modoCalculo", metadata.calculationMode(), true, true);
             writer.write("  \"periodoFacturado\": {\n");
@@ -105,12 +108,14 @@ public final class InvoiceAuditExporter {
             writeStringArray(writer, result.warnings());
             writer.write("\n}\n");
         }
+        return auditFile.path();
     }
 
-    public void writeCsv(InvoiceResult result, Path destination) throws IOException {
-        createParentDirectories(destination);
+    public Path writeCsv(InvoiceResult result, Path destination) throws IOException {
         InvoiceMetadata metadata = result.metadata();
-        try (BufferedWriter writer = Files.newBufferedWriter(destination, StandardCharsets.UTF_8)) {
+        NewAuditFile auditFile = createNewAuditFile(destination);
+        try (auditFile) {
+            BufferedWriter writer = auditFile.writer();
             writer.write("seccion;campo;valor;importe_bruto_eur;importe_redondeado_eur\n");
             csvRow(writer, "cálculo", "modo", metadata.calculationMode(), "", "");
             csvRow(writer, "periodo", "desde", result.billingPeriod().startDateInclusive().toString(), "", "");
@@ -174,12 +179,39 @@ public final class InvoiceAuditExporter {
                 csvRow(writer, "advertencia", "aviso", warning, "", "");
             }
         }
+        return auditFile.path();
     }
 
-    private static void createParentDirectories(Path destination) throws IOException {
+    private static NewAuditFile createNewAuditFile(Path destination) throws IOException {
+        if (destination.getFileName() == null) {
+            throw new IOException("la ruta de auditoría debe incluir un nombre de archivo.");
+        }
         Path parent = destination.getParent();
         if (parent != null) {
             Files.createDirectories(parent);
+        }
+        String fileName = destination.getFileName().toString();
+        int extensionIndex = fileName.lastIndexOf('.');
+        String baseName = extensionIndex > 0 ? fileName.substring(0, extensionIndex) : fileName;
+        String extension = extensionIndex > 0 ? fileName.substring(extensionIndex) : "";
+        for (int suffix = 0; ; suffix++) {
+            Path candidate = suffix == 0
+                    ? destination
+                    : destination.resolveSibling(baseName + " (" + suffix + ")" + extension);
+            try {
+                BufferedWriter writer = Files.newBufferedWriter(candidate, StandardCharsets.UTF_8,
+                        StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+                return new NewAuditFile(candidate, writer);
+            } catch (FileAlreadyExistsException e) {
+                // Try the next numbered filename without overwriting an existing report.
+            }
+        }
+    }
+
+    private record NewAuditFile(Path path, BufferedWriter writer) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            writer.close();
         }
     }
 
